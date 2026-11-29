@@ -11,6 +11,11 @@ export const categories = [
     { code: "900", label: "History & Geography" },
 ]
 
+export const initialFilters = {
+    categories: [],
+    type: []
+}
+
 // USED FOR TESTING
 /* export const books = {
     '001': [
