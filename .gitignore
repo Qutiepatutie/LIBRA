@@ -39,7 +39,9 @@ frontend/.env.development
 
 #Test and Notes
 /Notes
-
+/docs/reports
+/docs/policies
+/docs/Data import libra
 SECURITY_NOTES.md
 seed_data.py
 test_analytics.py
