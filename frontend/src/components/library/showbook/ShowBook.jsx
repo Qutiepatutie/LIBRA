@@ -274,7 +274,7 @@ export default function ShowBook({ currBook, onConfirmEdit, showBook, setShowBoo
                         
                         {role !== "admin" && (
                             <div className={styles.recommendationContainer}>
-                                {/* <p className={styles.header}>Recommended Books</p>*/}
+                                <p className={styles.header}>Recommended Books</p>
                                 <div className={styles.recommendations}>
                                     <RecommendedBooks
                                         bookId={currBook.id}

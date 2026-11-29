@@ -159,12 +159,10 @@
         min-height: clamp(180px, 25vh, 300px);
         display: flex;
         flex-direction: column;
+        flex-wrap: nowrap;
+        overflow: auto;
         
-
-        
-        /*TEMP*/
-        opacity: 50%;
-        padding: 0.5em;
+        padding: 0.5em 1em;
         border-radius: 10px;
         background-color: var(--secondary-color);
 
@@ -177,29 +175,9 @@
             flex: 1;
             min-height: 0;
             display: flex;
-            padding: 1em;
+            padding: clamp(0.5em, 1vw, 1em);
             gap: 0.5em;
             overflow: auto;
-            
-            /* TEMP */
-            align-items: center;
-            justify-content: center;
-
-            /*TEMP*/
-            & > .comingSoonContainer {
-                display: flex;
-                flex-direction: column;
-                height: fit-content;
-                align-items: center;
-                text-align: center;
-                
-                font-size: clamp(1.2em, 2vw, 2.5em);
-
-                & > img {
-                    height: 1.5em;
-                    aspect-ratio: 1;
-                }
-            }
         }
     }
 }
