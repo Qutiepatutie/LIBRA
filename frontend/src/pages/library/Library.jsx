@@ -1,17 +1,20 @@
 import styles from "../../styles/library/library.module.css"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
+import { SearchBar, Selector } from "../../components/ui/Inputs.jsx"
 
-import { SearchBar } from "../../components/ui/Inputs.jsx"
+import close from "../../assets/close-icon.svg"
+import trash from "../../assets/pages/library/trash-x.svg"
 
 import CategoryPanel from "../../components/library/CategoryPanel.jsx"
 import ExpandedCategory from "../../components/library/ExpandedCategory.jsx"
 import ShowBook from "../../components/library/showbook/ShowBook.jsx"
 import BookPanel from "../../components/library/BookPanel.jsx"
 
-import { categories } from "./library.constants.js"
+import { categories, initialFilters } from "./library.constants.js"
 import { useLibraryBooks } from "./useLibraryBooks.js"
 import { useBorrowers } from "../../hooks/useBorrowers.js"
+import CustomButton from "../../components/ui/CustomButton.jsx"
 
 export default function Library() {
 
@@ -24,6 +27,7 @@ export default function Library() {
     const { allBorrowers, setAllBorrowers } = useBorrowers();
 
     const [searchQuery, setSearchQuery] = useState("");
+    const [filters, setFilters] = useState(initialFilters);
     const [searching, setSearching] = useState(false);
 
     const [activeCategory, setActiveCategory] = useState("");
@@ -42,20 +46,69 @@ export default function Library() {
         setActiveBook(updatedBook);
     }
 
-    const handleSearchBooks = (e) => {
-        e.preventDefault();
+    function search(data = filters) {
+        searchBooks(searchQuery, data);
+        setSearching(true);    
+    }
 
-        if(!searchQuery.trim()){
+    const handleSearchBooks = () => {
+        console.log(hasFilters);
+        
+        if(!searchQuery.trim() && !hasFilters){
             setSearching(false);
             return;
         }
 
-        searchBooks(searchQuery);
-        setSearching(true);    
+        search();
+    }
+    const hasFilters = Object.values(filters).some(
+        value => value.length > 0
+    );
+
+    const handleFilters = (e, field) => {
+        const value = categories.find(category => category.code === e.target.value)?.code;
+
+        if (!value && !e.target.value) return;
+        
+        setFilters(prev => {
+            if(prev[field].includes(value) || (prev.categories.length === 3 && field === "categories")) {
+                return prev;
+            }
+
+            const filtered = {
+                ...prev,
+                [field]: field === "categories"
+                    ? [...prev[field], value]
+                    : [e.target.value]
+            }
+
+            search(filtered);
+            
+            return filtered;
+        })
     }
 
-    let content;
+    const removeFilter = (field, value) => {
+        setFilters(prev => {
 
+            const removed = {
+                ...prev,
+                [field]: prev[field].filter(item => item !== value)
+            } 
+
+            search(removed);
+            
+            return removed;
+        });
+    }
+
+    useEffect(() => {
+        if (!searchQuery && !hasFilters) {
+            setSearching(false);
+        }  
+    }, [searchQuery, hasFilters])
+
+    let content;
     if(searching){
         content = 
             searchedBooks.length 
@@ -82,53 +135,117 @@ export default function Library() {
              />
     }
 
+
     return (
-        <>
-            <div className={styles.library}>
-                <form className={styles.header} onSubmit={handleSearchBooks}>
+        <div className={styles.library}>
+            <form
+                className={styles.header}
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSearchBooks();
+                }}
+            >
+                <div>
                     <SearchBar
                         name="search"
                         value={searchQuery}
                         label="Find all the literatures you want in just one search"
                         placeholder="Search title, author, ISBN"
-                        onChange={(e) => {
-                            if(!e.target.value){
-                                setSearching(false);
-                            }
-                            setSearchQuery(e.target.value)
-                        }} 
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onClick={handleSearchBooks}
                     />
-                </form>
-                <div className={`${styles.content} ${searching 
-                        ? !searchedBooks.length ? "" : styles.searching 
-                        : ""
-                    }`
-                }>
-                    {content}
                 </div>
-
-                <ExpandedCategory
-                    showCategory={showCategory}
-                    setShowCategory={setShowCategory}
-                    categories={categories}
-                    activeCategory={activeCategory}
-                    books={books[activeCategory]}
-                    setActiveBook={setActiveBook}    
-                    showBook={showBook}
-                    setShowBook={setShowBook}
-                />
-                
-                {showBook && (
-                    <ShowBook 
-                        setShowBook={setShowBook}
-                        currBook={liveBook}
-                        onConfirmEdit={handleUpdateBook}
-                        refreshBooks={fetchBooks}
-                        allBorrowers={allBorrowers}
-                        setAllBorrowers={setAllBorrowers}
-                    />
-                )}
+                <div className={styles.filtersContainer}>
+                    <div className={styles.selectors}>
+                        <div className={styles.categories}>
+                            <Selector
+                                placeholder="Category"
+                                options={categories}
+                                height={"1.5em"}
+                                onChange={(e) => handleFilters(e, "categories")}
+                            />
+                        </div>
+        
+                        <div className={styles.type}>
+                            <Selector
+                                placeholder="Type"
+                                options={["Book", "Thesis"]}
+                                height={"1.5em"}
+                                onChange={(e) => handleFilters(e, "type")}
+                            />
+                        </div>
+    
+                        <div className={styles.reset}>
+                            {(filters.categories.length !== 0 || filters.type.length !== 0) && (
+                                <CustomButton
+                                    type="reset"
+                                    value={<img src={trash} />}
+                                    onClick={() => setFilters(initialFilters)}
+                                    action="delete"
+                                />
+                            )}
+                        </div>
+                    </div>
+                    <div className={styles.activeFilters}>
+                        {(!filters?.categories?.length == 0 || !filters?.type?.length == 0) && 
+                            Object.entries(filters).map(([key, value]) => {
+                                if (value.length === 0) return;
+    
+                                const label = key === "categories"
+                                    ? value.length > 1 ? "Categories" : "Category"
+                                    : "Type";
+                                
+                                return (
+                                    <div key={key} className={styles.filter}>
+                                        <p>{label}</p>:
+                                        {value.map(value => (
+                                            <span key={value}>
+                                                {value}
+                                                <img
+                                                    src={close}
+                                                    className={styles.remove}
+                                                    onClick={() => removeFilter(key, value)}
+                                                />
+                                            </span>
+                                        ))}
+                                    </div>
+                                )
+                            })
+                        }
+                    </div>
+                </div>
+            </form>
+            <div className={`${styles.content} ${searching 
+                    ? !searchedBooks.length ? "" : styles.searching 
+                    : ""
+                }`
+            }>
+                {content}
             </div>
-        </>
+
+            <ExpandedCategory
+                showCategory={showCategory}
+                setShowCategory={setShowCategory}
+                categories={categories}
+                activeCategory={activeCategory}
+                books={books[activeCategory]}
+                setActiveBook={setActiveBook}    
+                showBook={showBook}
+                setShowBook={setShowBook}
+            />
+            
+            {showBook && (
+                <ShowBook 
+                    key={liveBook.id}
+                    setShowBook={setShowBook}
+                    setActiveBook={setActiveBook}
+                    currBook={liveBook}
+                    onConfirmEdit={handleUpdateBook}
+                    refreshBooks={fetchBooks}
+                    allBorrowers={allBorrowers}
+                    setAllBorrowers={setAllBorrowers}
+                />
+            )}
+      </div>
     )
 }

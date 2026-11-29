@@ -12,6 +12,7 @@
     flex-shrink: 0;
 
     display: flex;
+    flex-direction: column;
     justify-content: center;
     align-items: center;
     padding: clamp(0.5em, 1vw, 3em);
@@ -22,6 +23,55 @@
         height: 100%;
         width: clamp(300px, 65vw, 1500px);
     }
+
+    & > .filtersContainer {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2em;
+
+        & > .selectors {
+            display: flex;
+    
+            padding: 0.5em 0;
+            gap: 0.5em;
+        }
+
+        & > .activeFilters {
+            display: flex;
+            flex-direction: row;
+            flex-wrap: nowrap;
+            text-wrap: nowrap;
+        
+            & > .filter {
+                display: flex;
+                margin-right: 0.5em;
+                font-size: clamp(0.8em, 1vw, 2em);
+        
+                & > p {
+                    font-weight: 800;
+                }
+                
+                & > span {
+                    color: white;
+                    
+                    margin-left: 0.2em;
+                    padding: 0 0.2em;
+                    border-radius: 0.2em;
+                    
+                    background-color: var(--primary-color);
+        
+                    & > .remove {
+                        filter: invert(1);
+                        height: 50%;
+                        aspect-ratio: 1;
+                        margin: 0;
+                        margin-left: 0.2em;
+                    }
+                }
+            }
+        }
+    }
+
 }
 
 .content {
