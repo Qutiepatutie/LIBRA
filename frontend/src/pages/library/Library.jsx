@@ -236,7 +236,9 @@ export default function Library() {
             
             {showBook && (
                 <ShowBook 
+                    key={liveBook.id}
                     setShowBook={setShowBook}
+                    setActiveBook={setActiveBook}
                     currBook={liveBook}
                     onConfirmEdit={handleUpdateBook}
                     refreshBooks={fetchBooks}
@@ -244,6 +246,6 @@ export default function Library() {
                     setAllBorrowers={setAllBorrowers}
                 />
             )}
-        </div>
+      </div>
     )
 }
