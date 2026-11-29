@@ -11,7 +11,6 @@
     color: #DCEEC9;
     font-weight: 700;
     font-size: clamp(0.9em, .9vw, 1.2em);
-    padding: 0 1em;
 
     &:hover {
         cursor: pointer;
@@ -35,6 +34,11 @@
 .cancel,
 .delete{
     background-color: #BA1A1A;
+    
+    & img {
+        filter: invert(1);
+        height: 80%;
+    }
 }
 
 .loading {
