@@ -162,6 +162,7 @@ export default function Library() {
                                 placeholder="Category"
                                 options={categories}
                                 height={"1.5em"}
+                                border={false}
                                 onChange={(e) => handleFilters(e, "categories")}
                             />
                         </div>
@@ -171,6 +172,7 @@ export default function Library() {
                                 placeholder="Type"
                                 options={["Book", "Thesis"]}
                                 height={"1.5em"}
+                                border={false}
                                 onChange={(e) => handleFilters(e, "type")}
                             />
                         </div>

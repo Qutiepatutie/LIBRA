@@ -39,7 +39,11 @@ export default function CategoryPanel({ categories, books, setActiveCategory, se
                 className={styles.category}
             >
                 <div className={styles.categoryHeader}>
-                    <p>{code} | {label}</p>
+                    <p className={styles.header}>
+                        <span className={styles.code}>{code}</span>
+                        <span className={styles.divider}> | </span>
+                        <span className={styles.label}>{label}</span>
+                    </p>
                 </div>
 
                 <div
@@ -79,17 +83,19 @@ export default function CategoryPanel({ categories, books, setActiveCategory, se
                         }))
                     }*/}
                     {overflow[code] && (
-                        <div className={styles.seeMoreContainer}>
-                            <div
-                                className={styles.seeMore}
-                                onClick={() => {
-                                    setActiveCategory(code);
-                                    setShowCategory(true);
-                                }}
-                            >
+                        <div
+                            className={styles.seeMoreContainer}
+                            onClick={() => {
+                                setActiveCategory(code);
+                                setShowCategory(true);
+                            }}
+                        >
+                            <div className={styles.seeMore}>
                                 <img src={arrow} />
                             </div>
-                            <p>See more</p>
+                            <div className={styles.text}>
+                                <p>See more</p>
+                            </div>
                         </div>
                     )}
                 </div>

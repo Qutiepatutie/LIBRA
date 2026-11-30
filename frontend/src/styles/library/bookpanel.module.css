@@ -52,6 +52,13 @@
             position: absolute;
             inset: 0;
             
+            background: linear-gradient(
+                        to top,
+                        rgba(18, 22, 16, 0.88) 0%,
+                        rgba(18, 22, 16, 0.58) 55%,
+                        rgba(18, 22, 16, 0) 100%
+                    );
+                    
             backdrop-filter: blur(100px);
             -webkit-backdrop-filter: blur(100px);
     
