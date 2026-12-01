@@ -63,6 +63,32 @@ class TitleStatusTests(StatusFixtures, TestCase):
         self.loan(second, StatusChoices.ACTIVE, date(2026, 12, 7))
         self.assertEqual(self.status(book)["state"], "all_out")
 
+    def test_lost_copy_loan_does_not_make_all_out(self):
+        book = self.make_book("S.5c", "Good Pending, Lost Active", copies=2)
+        good, lost = self.copies(book)
+        BookCopy.objects.filter(pk=lost.pk).update(condition=ConditionChoices.LOST)
+        self.loan(good, StatusChoices.PENDING)
+        self.loan(lost, StatusChoices.ACTIVE, date(2026, 12, 1))
+        self.assertEqual(self.status(book), {"state": "all_requested", "available": 0, "total": 2, "earliest_due": None})
+
+    def test_lost_copy_due_date_ignored_for_earliest_due(self):
+        book = self.make_book("S.5d", "Good Active, Lost Active", copies=2)
+        good, lost = self.copies(book)
+        BookCopy.objects.filter(pk=lost.pk).update(condition=ConditionChoices.DAMAGED)
+        self.loan(good, StatusChoices.ACTIVE, date(2026, 12, 20))
+        self.loan(lost, StatusChoices.OVERDUE, date(2026, 12, 1))
+        self.assertEqual(self.status(book)["earliest_due"], "2026-12-20")
+
+    def test_damaged_copy_counts_in_total_not_available(self):
+        book = self.make_book("S.5e", "Two Good One Damaged", copies=3)
+        BookCopy.objects.filter(pk=self.copies(book)[2].pk).update(condition=ConditionChoices.DAMAGED)
+        self.assertEqual(self.status(book), {"state": "available", "available": 2, "total": 3, "earliest_due": None})
+
+    def test_non_int_ids_are_dropped(self):
+        book = self.make_book("S.5f", "Only Real")  # pk may be 1, which True == 1
+        result = title_status([book.pk, True, "abc", None, 1.0, "7"])
+        self.assertEqual(list(result), [book.pk])
+
     def test_returned_loan_does_not_hold(self):
         book = self.make_book("S.5b", "Returned")
         self.loan(self.copies(book)[0], StatusChoices.RETURNED, date(2026, 11, 1))

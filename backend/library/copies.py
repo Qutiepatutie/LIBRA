@@ -68,12 +68,13 @@ def title_status(book_ids):
 
     {"state", "available", "total", "earliest_due"}: state is AVAILABLE, ALL_OUT, ALL_REQUESTED,
     ROOM_USE (theses never leave the room) or HIDDEN (unknown, archived, or no good copy).
-    earliest_due is an ISO date of the earliest open loan, None when no open loan has a due date.
-    Never selects user, accession or loan ids.
+    earliest_due is an ISO date of the earliest open loan on a good copy, None when no open loan has a due date.
+    Never selects user, accession or loan ids. Non-int ids are ignored (absent from the result).
     """
-    ids = list(book_ids)
+    ids = [i for i in book_ids if type(i) is int]  # drops bools and anything a caller failed to coerce
     open_loans = BorrowRecords.objects.filter(
-        copy__book=OuterRef("pk"), copy__is_archived=False, status__in=OPEN_STATUSES,
+        copy__book=OuterRef("pk"), copy__is_archived=False, copy__condition=ConditionChoices.GOOD,
+        status__in=OPEN_STATUSES,
     )
     good = BookCopy.objects.filter(book=OuterRef("pk"), is_archived=False, condition=ConditionChoices.GOOD)
     earliest = open_loans.order_by().values("copy__book").annotate(due=Min("due_date")).values("due")
