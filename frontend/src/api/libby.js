@@ -10,7 +10,7 @@ export function libbyEnabled() {
 
 // Incremental parser for the /libbyChat/ SSE stream (spec 5.1).
 // Never throws; delivers at most one terminal event (done | error).
-export function createSSEParser(onEvent, { maxFrameBytes = 65536 } = {}) {
+export function createSSEParser(onEvent, { maxFrameBytes = 65536 /* UTF-16 chars, approximates bytes */ } = {}) {
     let buffer = "";
     let finished = false;
 
@@ -69,6 +69,9 @@ export function createSSEParser(onEvent, { maxFrameBytes = 65536 } = {}) {
         end() {
             if (!finished) emit("error", { code: "network" });
         },
+        get finished() {
+            return finished;
+        },
     };
 }
 
@@ -97,10 +100,11 @@ export async function streamLibbyChat({ message, history, signal, onEvent }) {
     }
 
     const parser = createSSEParser(onEvent);
+    let reader = null;
     try {
-        const reader = resp.body.getReader();
+        reader = resp.body.getReader();
         const decoder = new TextDecoder("utf-8");
-        for (;;) {
+        while (!parser.finished) {
             const { done, value } = await reader.read();
             if (done) break;
             parser.push(decoder.decode(value, { stream: true }));
@@ -108,7 +112,14 @@ export async function streamLibbyChat({ message, history, signal, onEvent }) {
         parser.push(decoder.decode());
     } catch {
         if (signal?.aborted) return { ok: false, status: 0, code: "aborted" };
-        // read failed mid-stream: end() reports a network error unless already terminal
+        // read failed mid-stream (or no body): end() reports a network error unless already terminal
+    } finally {
+        // release the connection after a terminal event, oversized frame or error
+        try {
+            await reader?.cancel();
+        } catch {
+            // already closed
+        }
     }
     parser.end();
     return { ok: true };

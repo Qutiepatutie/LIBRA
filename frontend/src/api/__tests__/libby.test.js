@@ -13,14 +13,21 @@ function collect(opts) {
   return { events, parser };
 }
 
+// A chunk that is an Error is thrown by that read() call.
 function fakeStream(chunks) {
   const queue = chunks.map((c) => (typeof c === "string" ? enc.encode(c) : c));
   const reader = {
-    read: vi.fn(async () =>
-      queue.length ? { done: false, value: queue.shift() } : { done: true, value: undefined }
-    ),
+    read: vi.fn(async () => {
+      if (!queue.length) return { done: true, value: undefined };
+      const next = queue.shift();
+      if (next instanceof Error) throw next;
+      return { done: false, value: next };
+    }),
+    cancel: vi.fn(async () => {}),
   };
-  return { ok: true, status: 200, json: async () => ({}), body: { getReader: () => reader } };
+  const resp = { ok: true, status: 200, json: async () => ({}), body: { getReader: () => reader } };
+  resp.reader = reader;
+  return resp;
 }
 
 describe("createSSEParser", () => {
@@ -167,6 +174,68 @@ describe("streamLibbyChat", () => {
       status: 500,
       code: "http_500",
     });
+  });
+
+  it("cancels the reader and stops reading after done", async () => {
+    const resp = fakeStream(["event: done\ndata: {}\n\n", 'event: delta\ndata: {"text":"x"}\n\n']);
+    authFetch.mockResolvedValue(resp);
+    const events = [];
+    const res = await streamLibbyChat({ message: "m", history: [], onEvent: (n, d) => events.push([n, d]) });
+    expect(res).toEqual({ ok: true });
+    expect(events).toEqual([["done", {}]]);
+    expect(resp.reader.read).toHaveBeenCalledTimes(1);
+    expect(resp.reader.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels the reader after an oversized frame", async () => {
+    const resp = fakeStream(["data: " + "x".repeat(70000), "more"]);
+    authFetch.mockResolvedValue(resp);
+    const events = [];
+    await streamLibbyChat({ message: "m", history: [], onEvent: (n, d) => events.push([n, d]) });
+    expect(events).toEqual([["error", { code: "model_error" }]]);
+    expect(resp.reader.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("completed frame over 64 KB -> error model_error", async () => {
+    const big = 'event: delta\ndata: {"text":"' + "x".repeat(70000) + '"}\n\n';
+    authFetch.mockResolvedValue(fakeStream([big]));
+    const events = [];
+    await streamLibbyChat({ message: "m", history: [], onEvent: (n, d) => events.push([n, d]) });
+    expect(events).toEqual([["error", { code: "model_error" }]]);
+  });
+
+  it("abort mid-stream -> aborted, no error event", async () => {
+    const ac = new AbortController();
+    const abortErr = new DOMException("aborted", "AbortError");
+    const resp = fakeStream(['event: delta\ndata: {"text":"a"}\n\n', abortErr]);
+    authFetch.mockResolvedValue(resp);
+    const events = [];
+    const p = streamLibbyChat({
+      message: "m",
+      history: [],
+      signal: ac.signal,
+      onEvent: (n, d) => events.push([n, d]),
+    });
+    ac.abort();
+    expect(await p).toEqual({ ok: false, status: 0, code: "aborted" });
+    expect(events.some((e) => e[0] === "error")).toBe(false);
+  });
+
+  it("read error mid-stream -> error network event", async () => {
+    const resp = fakeStream(['event: delta\ndata: {"text":"a"}\n\n', new TypeError("network error")]);
+    authFetch.mockResolvedValue(resp);
+    const events = [];
+    const res = await streamLibbyChat({ message: "m", history: [], onEvent: (n, d) => events.push([n, d]) });
+    expect(res).toEqual({ ok: true });
+    expect(events).toEqual([["delta", { text: "a" }], ["error", { code: "network" }]]);
+  });
+
+  it("200 with no body -> error network event, no throw", async () => {
+    authFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({}), body: null });
+    const events = [];
+    const res = await streamLibbyChat({ message: "m", history: [], onEvent: (n, d) => events.push([n, d]) });
+    expect(res).toEqual({ ok: true });
+    expect(events).toEqual([["error", { code: "network" }]]);
   });
 
   it("abort -> aborted", async () => {
