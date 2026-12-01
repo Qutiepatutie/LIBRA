@@ -193,3 +193,40 @@
 .overLimit {
     color: var(--overdue-color);
 }
+
+/* Launcher and panel dock: fixed bottom-right, above BottomNav on mobile. */
+.launcher {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 50;
+    width: 52px;
+    height: 52px;
+    padding: 6px;
+    border: none;
+    border-radius: 50%;
+    background: var(--primary-color);
+    cursor: pointer;
+}
+
+.launcher img {
+    width: 100%;
+    height: 100%;
+}
+
+.dock {
+    position: fixed;
+    right: 16px;
+    bottom: 80px;
+    z-index: 50;
+}
+
+@media (max-width: 768px) {
+    .launcher {
+        bottom: calc(var(--bottomnav-height) + 16px);
+    }
+
+    .dock {
+        inset: var(--header-height) 0 calc(var(--bottomnav-height) + 76px) 0;
+    }
+}
