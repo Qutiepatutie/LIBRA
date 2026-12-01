@@ -28,6 +28,7 @@ if DATABASES['default']['HOST'] not in ('127.0.0.1', 'localhost', '::1'):
     raise ImproperlyConfigured("test_settings_pg only runs against a local Postgres (LIBBY_TEST_DB_HOST).")
 
 # Tests must never be able to reach the real API.
-os.environ.pop("OPENAI_API_KEY", None)
+for _name in [k for k in os.environ if k.startswith("OPENAI_")]:
+    del os.environ[_name]  # key, base URL, org, log level: none may reach a test
 for _name in [k for k in os.environ if k.startswith("LIBBY_") and not k.startswith("LIBBY_TEST_")]:
     del os.environ[_name]  # a developer .env must not leak into tests
