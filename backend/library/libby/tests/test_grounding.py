@@ -42,9 +42,8 @@ class CitationFilterTests(SimpleTestCase):
         self.assertEqual(f.flush(), "[note")
         self.assertEqual(f.text, "see [note")
         f2 = CitationFilter(SECTIONS)
-        long = "[" + "x" * 45
-        self.assertEqual(f2.feed(long), long)
-        self.assertEqual(f2.flush(), "")
+        long = "[" + "x" * 450
+        self.assertEqual(f2.feed(long) + f2.flush(), long)
 
     def test_newline_releases_held_bracket(self):
         _, full, _ = run(["a [b\nc ", "d]"])
@@ -67,6 +66,50 @@ class CitationFilterTests(SimpleTestCase):
         self.assertEqual((full, f.cited), ("[5.13.3.4] [5.13.3.5]", ["5.13.3.4", "5.13.3.5"]))
         _, full, f = run(["[5.13.3.4 and 5.13.4.1]"])
         self.assertEqual((full, f.cited), ("[5.13.3.4]", ["5.13.3.4"]))
+
+    def test_long_citation_group_validated(self):
+        _, full, f = run(["[5.13.3.4, 5.13.3.5, 9.9.9, 9.9.8, 9.9.7]"])
+        self.assertEqual(full, "[5.13.3.4] [5.13.3.5]")
+        self.assertEqual(f.cited, ["5.13.3.4", "5.13.3.5"])
+        _, full, f = run(["[Section 5.13.3.4 and Section 5.13.4.1]"])
+        self.assertEqual((full, f.cited), ("[5.13.3.4]", ["5.13.3.4"]))
+
+    def test_overlong_bracket_strips_unretrieved_numbers(self):
+        text = "[see 9.9.9 and lending-policy " + "word " * 60 + "5.13.3.5 and 8.8.8]"
+        self.assertGreater(len(text), 300)
+        for pieces in ([text], [text[i:i + 7] for i in range(0, len(text), 7)], list(text)):
+            outputs, full, f = run(pieces)
+            with self.subTest(pieces=len(pieces)):
+                self.assertFalse(any("9.9.9" in o or "8.8.8" in o for o in outputs), outputs)
+                self.assertNotIn("9.9.9", full)
+                self.assertNotIn("8.8.8", full)
+                self.assertNotIn("lending-policy", full)
+                self.assertIn("5.13.3.5", full)  # a retrieved number is kept
+                self.assertTrue(full.endswith("]"))
+
+    def test_unclosed_section_bracket_at_end_of_stream_stripped(self):
+        _, full, _ = run(["end [9.9.9"])
+        self.assertEqual(full, "end [")
+        _, full, _ = run(["end [see 5.13.3.4 and 9.9"])
+        self.assertIn("5.13.3.4", full)
+        self.assertNotIn("9.9", full)
+
+    def test_newline_released_bracket_stripped(self):
+        _, full, _ = run(["a [9.9.9\nlater 5.13.3.4]"])
+        self.assertNotIn("9.9.9", full)
+        self.assertIn("later 5.13.3.4]", full)
+
+    def test_displaced_bracket_stripped(self):
+        _, full, f = run(["[see 9.9.9 [5.13.3.4]"])
+        self.assertNotIn("9.9.9", full)
+        self.assertEqual(f.cited, ["5.13.3.4"])
+        self.assertIn("[5.13.3.4]", full)
+
+    def test_full_width_brackets_filtered(self):
+        _, full, _ = run(["a \uff3b9.9.9\uff3d b"])
+        self.assertEqual(full, "a  b")
+        _, full, f = run(["a \uff3b5.13.3.4\uff3d b"])
+        self.assertEqual((full, f.cited), ("a [5.13.3.4] b", ["5.13.3.4"]))
 
     def test_citation_group_all_invalid_removed(self):
         _, full, f = run(["a [9.9.9, 8.8] b"])
@@ -107,7 +150,8 @@ class ResolveTests(SimpleTestCase):
         for marker in ("5.13.3.4", "5.13.3.5", "5.13.3.4-5.13.3.6", RANGE, "lending-policy", "5.13"):
             with self.subTest(marker=marker):
                 self.assertIsNotNone(resolve_marker(marker, sections))
-        for marker in ("5.13.3.7", "5.13.4", "overdue-fines", "5.13.3", "", "abc"):
+        for marker in ("5.13.3.7", "5.13.4", "overdue-fines", "5.13.3", "", "abc",
+                       "5.13.3.5.99", "5.13.3.4.0", "5.13.3.4.1"):
             with self.subTest(marker=marker):
                 self.assertIsNone(resolve_marker(marker, sections))
         self.assertEqual(resolve_marker("5.13.3.5", sections), RANGE)
@@ -126,7 +170,8 @@ class CleanTests(SimpleTestCase):
         self.assertNotIn("\x00", reason)
         self.assertNotIn("‮", reason)
         self.assertTrue(reason.startswith("ab c d"))
-        self.assertEqual(clean_reason(None), "None")
+        self.assertEqual(clean_reason(None), "")
+        self.assertEqual(clean_show_books([{"id": 1, "reason": None}], {1}), [{"id": 1, "reason": ""}])
 
     def test_show_books_drops_unknown_id(self):
         self.assertEqual(clean_show_books([{"id": 1, "reason": "r"}, {"id": 99, "reason": "x"}], {1}),

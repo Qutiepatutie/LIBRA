@@ -12,7 +12,7 @@ from library.models import Books
 
 MAX_CARDS = 5
 MAX_REASON = 120
-MAX_HOLD = 40
+MAX_HOLD = 200
 MAX_URL = 2048
 
 PART_RE = re.compile(r"^(\d+(?:\.\d+)+(?:\s*[–-]\s*\d+(?:\.\d+)+)?|[a-z]+(?:-[a-z]+)+)$")
@@ -21,6 +21,10 @@ _SPLIT = re.compile(r"\s*(?:,|;|\s+and\s+)\s*")
 _PREFIX = re.compile(r"^(?:section|sec\.?|§)\s*", re.IGNORECASE)
 _DOTTED = re.compile(r"^\d+(?:\.\d+)*$")
 _RANGE_DASH = re.compile(r"\s*[–-]\s*")
+_TOKEN = re.compile(r"\d+(?:\.\d+)+(?:\s*[–-]\s*\d+(?:\.\d+)+)?|[a-z]+(?:-[a-z]+)+")
+_TOKEN_TAIL = re.compile(r"[0-9A-Za-z.\-–]+$")
+_BRACKETS = str.maketrans({"［": "[", "］": "]", "【": "[", "】": "]",
+                           "〔": "[", "〕": "]"})
 
 
 def _normalise(marker):
@@ -45,38 +49,55 @@ def resolve_marker(marker, sections):
         number = _tuple(marker)
         for normalised, key in keys.items():
             low, dash, high = normalised.partition("–")
-            if dash and _DOTTED.match(low) and _DOTTED.match(high) and _tuple(low) <= number <= _tuple(high):
-                return key
+            if dash and _DOTTED.match(low) and _DOTTED.match(high):
+                lo, hi = _tuple(low), _tuple(high)
+                # same depth as the range ends: 5.13.3.5.99 is not a section of 5.13.3.4-5.13.3.6
+                if len(lo) == len(hi) == len(number) and lo <= number <= hi:
+                    return key
     return None
 
 
 class CitationFilter:
-    """Streams text through, holding back any ``[...]`` until it can be validated whole."""
+    """Streams text through, holding back any ``[...]`` until it can be validated whole.
+
+    A bracket that cannot be parsed as a citation group (too long, unclosed, displaced by another
+    ``[``, cut by a newline) is never emitted raw: every section number or slug in it that was not
+    retrieved this turn is removed (fail closed).
+    """
 
     def __init__(self, sections):
         self.sections = sections  # live reference: tools fill it during the turn
         self.cited = []
         self.text = ""
         self._held = ""
+        self._stripping = False  # inside an over-long bracket: sanitise until its ] or a newline
+        self._tail = ""  # possibly incomplete token at the end of the last sanitised piece
 
     def feed(self, delta):
-        data, self._held = self._held + delta, ""
+        data, self._held = self._held + delta.translate(_BRACKETS), ""
         out = []
         while data:
+            if self._stripping:
+                data = self._strip_step(data, out)
+                continue
             start = data.find("[")
             if start == -1:
                 out.append(data)
                 break
             out.append(data[:start])
             data = data[start:]
-            end, newline = data.find("]"), data.find("\n")
-            closed = end != -1 and end < MAX_HOLD and (newline == -1 or newline > end)
-            if closed and "[" not in data[1:end]:
+            end, newline, inner = data.find("]"), data.find("\n"), data.find("[", 1)
+            if inner != -1 and (end == -1 or inner < end):
+                out.append(self._sanitise(data[:inner]))  # displaced by a second [
+                data = data[inner:]
+            elif end != -1 and end < MAX_HOLD and (newline == -1 or newline > end):
                 out.append(self._rewrite(data[1:end], data[:end + 1]))
                 data = data[end + 1:]
-            elif closed or newline != -1 or len(data) >= MAX_HOLD:
-                out.append("[")  # not a bracket we can hold any longer: plain text, rescan the rest
-                data = data[1:]
+            elif newline != -1 and newline < MAX_HOLD and (end == -1 or newline < end):
+                out.append(self._sanitise(data[:newline + 1]))
+                data = data[newline + 1:]
+            elif len(data) >= MAX_HOLD:
+                self._stripping = True
             else:
                 self._held = data
                 break
@@ -86,8 +107,29 @@ class CitationFilter:
 
     def flush(self):
         held, self._held = self._held, ""
-        self.text += held
-        return held
+        tail, self._tail, self._stripping = self._tail, "", False
+        emitted = self._sanitise(held) + self._sanitise(tail)
+        self.text += emitted
+        return emitted
+
+    def _sanitise(self, text):
+        """Remove every section number or slug in ``text`` that was not retrieved this turn."""
+        return _TOKEN.sub(lambda m: m.group(0) if resolve_marker(m.group(0), self.sections) else "", text)
+
+    def _strip_step(self, data, out):
+        """Consume sanitised text up to the bracket's end; hold a trailing partial token between deltas."""
+        stops = [i for i in (data.find("]"), data.find("\n")) if i != -1]
+        if stops:
+            stop = min(stops)
+            out.append(self._sanitise(self._tail + data[:stop]) + data[stop])
+            self._tail, self._stripping = "", False
+            return data[stop + 1:]
+        text = self._tail + data
+        match = _TOKEN_TAIL.search(text)
+        cut = match.start() if match else len(text)
+        out.append(self._sanitise(text[:cut]))
+        self._tail = text[cut:]
+        return ""
 
     def _rewrite(self, content, original):
         if not _GROUP_HINT.search(content):
@@ -114,6 +156,8 @@ def citation_items(cited, sections):
 
 
 def clean_reason(value):
+    if value is None:
+        return ""
     text = "".join(c for c in str(value) if unicodedata.category(c) not in ("Cc", "Cf") or c in "\t\n\r ")
     return " ".join(text.split())[:MAX_REASON]
 
