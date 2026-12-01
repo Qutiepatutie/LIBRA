@@ -147,7 +147,7 @@ def availability_sort(ids, statuses):
 
 def candidate_rows(ids, statuses):
     """The only fields about a title that ever reach the model (SEC-06)."""
-    by_id = {b.pk: b for b in Books.objects.filter(pk__in=list(ids))}
+    by_id = {b.pk: b for b in Books.objects.filter(pk__in=list(ids)).defer("embedding")}
     return [
         {"id": b.pk, "title": b.title, "author": b.author, "item_type": b.item_type,
          "dewey_label": _dewey_label(b.call_number), "status": statuses[b.pk]}
@@ -210,7 +210,7 @@ def find_similar_books(title):
     ranked = [i for i in rrf([neighbours_for(book, 12), vector_list]) if i != book.pk]
 
     key = (_norm(book.title), _norm(book.author))
-    same_work = {b.pk for b in Books.objects.filter(pk__in=ranked)
+    same_work = {b.pk for b in Books.objects.filter(pk__in=ranked).defer("embedding")
                  if (_norm(b.title), _norm(b.author)) == key}
     ranked = [i for i in ranked if i not in same_work]
     return {
@@ -230,5 +230,5 @@ def status_matches(title, limit=5):
         ) if i not in ids]
     statuses = title_status(ids)
     kept = [i for i in ids if statuses[i]["state"] != HIDDEN][:limit]
-    by_id = {b.pk: b for b in Books.objects.filter(pk__in=kept)}
+    by_id = {b.pk: b for b in Books.objects.filter(pk__in=kept).defer("embedding")}
     return [{"id": i, "title": by_id[i].title, "author": by_id[i].author, "status": statuses[i]} for i in kept]

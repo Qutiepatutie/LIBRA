@@ -198,7 +198,7 @@ def safe_cover_url(url):
 def build_cards(shown):
     """Cards for the final book picks, re-read from the database so nothing hidden or archived slips through."""
     ids = [item["id"] for item in shown]
-    books = {b.pk: b for b in Books.objects.filter(pk__in=ids, is_archived=False)}
+    books = {b.pk: b for b in Books.objects.filter(pk__in=ids, is_archived=False).defer("embedding")}
     statuses = title_status(list(books))
     cards = []
     for item in shown:

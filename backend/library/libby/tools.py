@@ -142,7 +142,7 @@ def _my_loans(profile, today):
     rows = (BorrowRecords.objects.filter(user=profile)
             .filter(Q(status__in=(StatusChoices.PENDING, *OPEN_STATUSES))
                     | (Q(status__in=(StatusChoices.RETURNED, StatusChoices.COMPLETED)) & unpaid))
-            .select_related("copy__book"))
+            .select_related("copy__book").defer("copy__book__embedding"))
     loans = []
     for loan in rows:
         overdue = 0
@@ -153,7 +153,7 @@ def _my_loans(profile, today):
     loans.sort(key=lambda l: (l["due_date"] is None, l["due_date"] or "", l["title"]))
     fines = (LoanFine.objects.filter(loan__user=profile)
              .filter(Q(amount_assessed__gt=F("amount_paid")) | Q(loan__status__in=OPEN_STATUSES))
-             .select_related("loan__copy__book").order_by("loan__due_date", "id"))
+             .select_related("loan__copy__book").defer("loan__copy__book__embedding").order_by("loan__due_date", "id"))
     return {
         "loans": loans,
         "fines": [{"title": f.loan.copy.book.title, "assessed": _money(f.amount_assessed),

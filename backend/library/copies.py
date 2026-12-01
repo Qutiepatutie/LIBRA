@@ -41,7 +41,8 @@ def with_availability(copies_qs):
 def catalog_books(books_qs):
     """Titles with copy counts and the non-archived copies (listed_copies) the catalog serializer reads."""
     listed = with_availability(BookCopy.objects.filter(is_archived=False)).order_by("copy_number")
-    return with_copy_counts(books_qs).prefetch_related(
+    # The Libby embedding (1536 floats) is never part of a catalog response, so it is not loaded.
+    return with_copy_counts(books_qs.defer("embedding")).prefetch_related(
         Prefetch("copies", queryset=listed, to_attr="listed_copies"),
     )
 
