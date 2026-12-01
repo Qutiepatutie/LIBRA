@@ -47,6 +47,7 @@ export default function LibbyPanel({ chat, onClose }) {
                 {messages.length === 0 && (
                     <>
                         <p className={styles.greeting}>{COPY.greeting}</p>
+                        {phase !== "resting" && (
                         <div className={styles.chips}>
                             {STARTER_CHIPS.map((chip) => (
                                 <button
@@ -59,6 +60,7 @@ export default function LibbyPanel({ chat, onClose }) {
                                 </button>
                             ))}
                         </div>
+                        )}
                     </>
                 )}
 

@@ -98,11 +98,34 @@ describe("BookCard", () => {
     expect(screen.getAllByText(XSS).length).toBe(3);
   });
 
-  it.each(["javascript:alert(1)", "data:image/svg+xml,x", "ftp://x", null, "not a url"])(
+  it.each([
+    "javascript:alert(1)",
+    "JaVaScRiPt:alert(1)",
+    " javascript:alert(1)",
+    "	javascript:alert(1)",
+    "data:image/svg+xml,x",
+    "DATA:text/html,x",
+    "ftp://x",
+    "//evil.example/c.jpg",
+    "/relative/c.jpg",
+    "c.jpg",
+    "",
+    null,
+    undefined,
+    "not a url",
+  ])(
     "bad cover %s renders no img",
     (cover_url) => {
       const { container } = render(<BookCard book={book({ cover_url })} />);
       expect(container.querySelector("img")).toBeNull();
+    }
+  );
+
+  it.each(["HTTP://x.example/c.jpg", "HtTpS://x.example/c.jpg", " https://x.example/c.jpg"])(
+    "http(s) cover %j is allowed",
+    (cover_url) => {
+      const { container } = render(<BookCard book={book({ cover_url })} />);
+      expect(container.querySelector("img")).not.toBeNull();
     }
   );
 
@@ -218,6 +241,21 @@ describe("LibbyPanel", () => {
     await paste("a".repeat(501));
     await userEvent.keyboard("{Enter}");
     expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it("streaming disables Send and shows the partial text", async () => {
+    const msg = { id: "1", role: "assistant", text: "Partial ans", books: [], citations: [], status: "streaming" };
+    render(<LibbyPanel chat={makeChat({ phase: "streaming", messages: [msg] })} onClose={() => {}} />);
+    await type("hi");
+    expect(sendBtn()).toBeDisabled();
+    expect(screen.getByText("Partial ans")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("resting hides the starter chips", () => {
+    render(<LibbyPanel chat={makeChat({ phase: "resting" })} onClose={() => {}} />);
+    STARTER_CHIPS.forEach((c) => expect(screen.queryByRole("button", { name: c })).toBeNull());
+    expect(screen.getByText(COPY.resting)).toBeInTheDocument();
   });
 
   it("thinking disables Send and shows status", async () => {
