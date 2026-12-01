@@ -17,6 +17,12 @@ _CONSUME_SQL = (
 _REFUND_SQL = "UPDATE libby_daily_usage SET count = count - 1 WHERE user_id = %s AND day = %s AND count > 0"
 
 _USAGE_FIELDS = ("input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens")
+_STATUSES = set(LibbyStatus.values)
+
+# Bounds on what a tool record can add to a row: model-chosen arguments must not bloat the log.
+MAX_STRING = 200
+MAX_ITEMS = 30
+_MAX_DEPTH = 3
 
 
 def try_consume(profile, day, limit):
@@ -38,6 +44,26 @@ def _count(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
 
 
+def _usage_value(usage, name):
+    """Token count from an llm.Usage (attributes) or a plain dict."""
+    return _count(usage.get(name) if isinstance(usage, dict) else getattr(usage, name, 0))
+
+
+def _cap(value, depth=0):
+    """Shorten strings, lists and dicts recursively so a stored value stays small."""
+    if isinstance(value, str):
+        return value[:MAX_STRING]
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    if depth >= _MAX_DEPTH:
+        return None
+    if isinstance(value, (list, tuple)):
+        return [_cap(v, depth + 1) for v in list(value)[:MAX_ITEMS]]
+    if isinstance(value, dict):
+        return {str(k)[:MAX_STRING]: _cap(v, depth + 1) for k, v in list(value.items())[:MAX_ITEMS]}
+    return str(value)[:MAX_STRING]
+
+
 def _clean_tool(tool):
     """Reduce a tool record to name/args/refs/ms; get_my_loans keeps counts only."""
     name = str(tool.get("name", ""))[:100]
@@ -51,8 +77,8 @@ def _clean_tool(tool):
         }
     return {
         "name": name,
-        "args": tool.get("args") if isinstance(tool.get("args"), dict) else {},
-        "refs": tool.get("refs") if isinstance(tool.get("refs"), dict) else {},
+        "args": _cap(tool["args"]) if isinstance(tool.get("args"), dict) else {},
+        "refs": _cap(tool["refs"]) if isinstance(tool.get("refs"), dict) else {},
         "ms": _count(tool.get("ms")),
     }
 
@@ -60,19 +86,20 @@ def _clean_tool(tool):
 def write_log(profile, *, question, record, latency_ms):
     """One row for a turn, built from an explicit whitelist of the turn record's fields."""
     cfg = config.get_config()
-    usage = getattr(record, "usage", None) or {}
+    usage = getattr(record, "usage", None)
+    status = getattr(record, "status", None)
     tools = [_clean_tool(t) for t in (getattr(record, "tools", None) or []) if isinstance(t, dict)]
     return LibbyMessageLog.objects.create(
         user=profile,
         question=question,
         answer=getattr(record, "answer", "") or "",
         tools=tools,
-        status=getattr(record, "status", None) or LibbyStatus.ERROR,
+        status=status if status in _STATUSES else LibbyStatus.ERROR,
         embed_tokens=_count(getattr(record, "embed_tokens", 0)),
         latency_ms=_count(latency_ms),
         model=cfg.chat_model,
         reasoning_effort=cfg.reasoning_effort,
-        **{name: _count(usage.get(name)) for name in _USAGE_FIELDS},
+        **{name: _usage_value(usage, name) for name in _USAGE_FIELDS},
     )
 
 

@@ -13,8 +13,10 @@ from django.utils import timezone
 
 from accounts.models import EducationLevel, UserLogin, UserProfile
 from library.libby import config
+from library.libby.llm import Usage
 from library.libby.logging import refund, try_consume, write_log, write_rate_limited
 from library.libby.tests.test_config import env
+from library.management.commands.purge_libby_logs import Command
 from library.models import LibbyDailyUsage, LibbyMessageLog
 from library.user_analytics import library_today
 
@@ -34,7 +36,7 @@ def make_record(**over):
             {"name": "search_policies", "args": {"query": "water"}, "refs": {"sections": ["5.13.3.4"]}, "ms": 12},
             {"name": "search_books", "args": {"query": "nursing"}, "refs": {"ids": [1, 2]}, "ms": 30},
         ],
-        usage={"input_tokens": 30, "cached_tokens": 6, "output_tokens": 15, "reasoning_tokens": 9},
+        usage=Usage(30, 6, 15, 9),
         embed_tokens=4,
     )
     fields.update(over)
@@ -136,6 +138,56 @@ class MessageLogTests(TestCase):
         self.assertEqual(row.reasoning_effort, "medium")
         self.assertEqual([t["name"] for t in row.tools], ["search_policies", "search_books"])
         self.assertEqual(LibbyMessageLog.objects.count(), 1)
+
+    def test_usage_summed_like_the_agent_does(self):
+        total = Usage()
+        total.add(Usage(10, 2, 5, 3))
+        total.add(Usage(20, 4, 10, 6))
+        with env():
+            row = write_log(self.profile, question="q", record=make_record(usage=total), latency_ms=1)
+        self.assertEqual((row.input_tokens, row.cached_tokens, row.output_tokens, row.reasoning_tokens),
+                         (30, 6, 15, 9))
+
+    def test_dict_usage_is_still_accepted(self):
+        usage = {"input_tokens": 3, "cached_tokens": 1, "output_tokens": 2, "reasoning_tokens": 1}
+        row = write_log(self.profile, question="q", record=make_record(usage=usage), latency_ms=1)
+        self.assertEqual((row.input_tokens, row.cached_tokens, row.output_tokens, row.reasoning_tokens),
+                         (3, 1, 2, 1))
+
+    def test_missing_usage_is_zero(self):
+        row = write_log(self.profile, question="q", record=make_record(usage=None), latency_ms=1)
+        self.assertEqual(row.input_tokens, 0)
+
+    def test_unknown_status_is_logged_as_error(self):
+        for bad in ("fall_back", "OK", "", "rate_limited_x", 7):
+            with self.subTest(status=bad):
+                row = write_log(self.profile, question="q", record=make_record(status=bad), latency_ms=1)
+                self.assertEqual(row.status, "error")
+        for good in ("ok", "fallback", "refused", "error"):
+            with self.subTest(status=good):
+                self.assertEqual(write_log(self.profile, question="q", record=make_record(status=good),
+                                           latency_ms=1).status, good)
+
+    def test_tool_args_and_refs_are_capped(self):
+        record = make_record(tools=[{
+            "name": "search_books",
+            "args": {"query": "x" * 5000, **{f"k{i}": i for i in range(100)}},
+            "refs": {"ids": list(range(500)), "sections": ["s" * 1000] * 100},
+            "ms": 1,
+        }])
+        row = write_log(self.profile, question="q", record=record, latency_ms=1)
+        tool = row.tools[0]
+        self.assertLessEqual(len(tool["args"]), 30)
+        self.assertLessEqual(len(tool["args"]["query"]), 200)
+        self.assertLessEqual(len(tool["refs"]["ids"]), 30)
+        self.assertLessEqual(len(tool["refs"]["sections"]), 30)
+        self.assertTrue(all(len(v) <= 200 for v in tool["refs"]["sections"]))
+        self.assertLess(len(json.dumps(row.tools)), 20000)
+
+    def test_normal_tool_records_are_not_altered_by_the_caps(self):
+        record = make_record()
+        row = write_log(self.profile, question="q", record=record, latency_ms=1)
+        self.assertEqual(row.tools, record.tools)
 
     def test_missing_status_is_logged_as_error(self):
         row = write_log(self.profile, question="q", record=make_record(status=None), latency_ms=1)
@@ -291,6 +343,17 @@ class PurgeTests(TestCase):
                     with self.assertRaises(CommandError):
                         purge()
                 self.assertTrue(LibbyMessageLog.objects.filter(pk=old.pk).exists())
+
+    def test_purge_is_not_blocked_by_libby_system_checks(self):
+        """A misconfigured Libby (E002: no key) must not stop the retention cron job."""
+        self.assertEqual(Command.requires_system_checks, [])
+        old = self.log(days=400)
+        with env(LIBBY_ENABLED="true"):
+            # execute() runs the system checks (as manage.py does) unless the command opts out.
+            Command(stdout=io.StringIO(), stderr=io.StringIO()).execute(
+                user=None, id_number=None, check=False, skip_checks=False, force_color=False, no_color=False,
+            )
+        self.assertFalse(LibbyMessageLog.objects.filter(pk=old.pk).exists())
 
     def test_purge_output_has_no_content(self):
         self.log(days=100)

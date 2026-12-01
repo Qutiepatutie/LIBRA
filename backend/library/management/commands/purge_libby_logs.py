@@ -13,6 +13,8 @@ CHECK_SLACK_DAYS = 2
 
 
 class Command(BaseCommand):
+    # Libby's config checks must never stop the retention job from running (SEC-27); it validates its own variable.
+    requires_system_checks = []
     help = "Delete Libby chat logs past retention (SEC-27), one user's data (--user/--id-number), or --check the purge ran."
 
     def add_arguments(self, parser):
