@@ -111,6 +111,15 @@ class CitationFilterTests(SimpleTestCase):
         _, full, f = run(["a \uff3b5.13.3.4\uff3d b"])
         self.assertEqual((full, f.cited), ("a [5.13.3.4] b", ["5.13.3.4"]))
 
+    def test_strip_mode_tail_is_bounded(self):
+        f = CitationFilter(SECTIONS)
+        out = f.feed("[" + "a" * 20 + "9" * 5000)
+        self.assertLessEqual(len(f._tail), 64)
+        out += f.feed("9" * 5000)
+        self.assertLessEqual(len(f._tail), 64)
+        out += f.feed("]")
+        self.assertEqual(len(out) + len(f.flush()), 1 + 20 + 10000 + 1)
+
     def test_citation_group_all_invalid_removed(self):
         _, full, f = run(["a [9.9.9, 8.8] b"])
         self.assertEqual((full, f.cited), ("a  b", []))

@@ -103,11 +103,13 @@ def _usage_from(response):
     return Usage(usage.input_tokens or 0, cached, usage.output_tokens or 0, reasoning)
 
 
-def stream_round(input_items, tools, *, deadline, clock=time.monotonic):
+def stream_round(input_items, tools, *, deadline, clock=time.monotonic, on_sent=None):
     """Run one Responses round. Yields text deltas only; returns the RoundResult.
 
     Use as ``result = yield from llm.stream_round(...)``. ``deadline`` is an absolute ``clock()``
-    value, checked before the request and on every SDK event, text or not.
+    value, checked before the request and on every SDK event, text or not. ``on_sent`` is called
+    just before the request goes out (never when setup or the deadline check fails first), so the
+    caller knows whether the daily-cap unit was really spent.
     """
     if clock() >= deadline:
         raise LLMError("timeout", "turn deadline passed")
@@ -117,6 +119,8 @@ def stream_round(input_items, tools, *, deadline, clock=time.monotonic):
     error = None
     try:
         try:
+            if on_sent is not None:
+                on_sent()
             stream = client.responses.create(
                 model=config.chat_model,
                 input=input_items,

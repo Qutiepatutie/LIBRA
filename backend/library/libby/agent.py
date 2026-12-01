@@ -20,7 +20,9 @@ logger = logging.getLogger(__name__)
 
 PROMPT_PATH = Path(__file__).parent / "prompts" / "system.txt"
 MAX_CALLS_PER_ROUND = 6
-FALLBACK_MARKER = "ask a librarian"
+# A reply that sends the person to a librarian; English, Filipino and Taglish phrasings.
+FALLBACK_MARKERS = ("ask a librarian", "ask the librarian", "magtanong sa librarian", "magtanong sa isang librarian",
+                    "librarian sa lrc", "librarian sa counter")
 
 
 @dataclass
@@ -43,8 +45,11 @@ def render_system_prompt(role, today):
 
 def build_input(system, history, message):
     """System prompt, history as plain messages (no other keys), then the current message."""
+    # Only user/assistant text survives, so history can never carry a system, developer or tool item.
+    kept = [h for h in history
+            if isinstance(h, dict) and h.get("role") in ("user", "assistant") and isinstance(h.get("text"), str)]
     return ([{"role": "system", "content": system}]
-            + [{"role": h["role"], "content": h["text"]} for h in history]
+            + [{"role": h["role"], "content": h["text"]} for h in kept]
             + [{"role": "user", "content": message}])
 
 
@@ -54,8 +59,9 @@ def run_turn(*, profile, role, message, history, record, today=None, clock=time.
         terminal = yield from _turn(profile, role, message, history, record, today, clock)
     except LLMError as exc:
         terminal = ("error", {"code": exc.code})
-    except Exception:
-        logger.exception("libby turn failed")  # no user text, input or output items in the log
+    except Exception as exc:
+        # Type only: the message can echo model-written query text, which must not reach server logs.
+        logger.error("libby turn failed (%s)", type(exc).__name__)
         terminal = ("error", {"code": "model_error"})
     if terminal[0] == "error":
         record.error_code = terminal[1]["code"]
@@ -75,8 +81,8 @@ def _turn(profile, role, message, history, record, today, clock):
     for _ in range(config.max_rounds):
         if clock() >= deadline:
             raise LLMError("timeout")
-        record.model_called = True
-        stream = llm.stream_round(input_items, box.schemas, deadline=deadline, clock=clock)
+        stream = llm.stream_round(input_items, box.schemas, deadline=deadline, clock=clock,
+                                  on_sent=lambda: setattr(record, "model_called", True))
         try:
             while True:
                 try:
@@ -120,8 +126,11 @@ def _finish(box, citations, record):
         yield "delta", {"text": tail}
     record.answer = citations.text
     cards = grounding.build_cards(box.state.shown)
+    if not citations.text.strip() and not cards:
+        return "error", {"code": "incomplete"}  # nothing to show: not a successful answer
     items = grounding.citation_items(citations.cited, box.state.sections)
-    fallback = FALLBACK_MARKER in citations.text.lower() and not items
+    text = citations.text.lower()
+    fallback = any(marker in text for marker in FALLBACK_MARKERS) and not items
     record.status = "fallback" if fallback else "ok"  # final before any further event is yielded
     if cards:
         yield "books", cards

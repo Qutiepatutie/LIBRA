@@ -251,6 +251,25 @@ class StreamRoundTests(SimpleTestCase):
         self.assertEqual(max(seen), 10)  # stopped at the first event past the deadline, not later
         self.assertTrue(client.stream.closed)
 
+    def test_on_sent_called_just_before_the_request(self):
+        order = []
+        client = FakeClient([completed()])
+        original = client._create
+        client.responses = ns(create=lambda **kw: (order.append("create"), original(**kw))[1])
+        with mock.patch.object(llm, "get_client", return_value=client):
+            gen = stream_round([], [TOOL], deadline=200.0, clock=FakeClock(), on_sent=lambda: order.append("sent"))
+            list(gen)
+        self.assertEqual(order, ["sent", "create"])
+
+    def test_on_sent_not_called_when_nothing_was_sent(self):
+        sent = []
+        with mock.patch.object(llm, "get_client", side_effect=LLMError("model_error")):
+            with self.assertRaises(LLMError):
+                list(stream_round([], [TOOL], deadline=200.0, clock=FakeClock(), on_sent=lambda: sent.append(1)))
+        with self.assertRaises(LLMError):
+            list(stream_round([], [TOOL], deadline=50.0, clock=FakeClock(), on_sent=lambda: sent.append(1)))
+        self.assertEqual(sent, [])
+
     def test_stream_closed_on_generator_close(self):
         client = FakeClient([delta("a"), delta("b"), completed()])
         with mock.patch.object(llm, "get_client", return_value=client):

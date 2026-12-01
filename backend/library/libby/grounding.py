@@ -14,6 +14,7 @@ MAX_CARDS = 5
 MAX_REASON = 120
 MAX_HOLD = 200
 MAX_URL = 2048
+MAX_TAIL = 64  # longest partial token held back between deltas; real section numbers are far shorter
 
 PART_RE = re.compile(r"^(\d+(?:\.\d+)+(?:\s*[–-]\s*\d+(?:\.\d+)+)?|[a-z]+(?:-[a-z]+)+)$")
 _GROUP_HINT = re.compile(r"\d+\.\d+|[a-z]+(?:-[a-z]+)+")
@@ -126,7 +127,8 @@ class CitationFilter:
             return data[stop + 1:]
         text = self._tail + data
         match = _TOKEN_TAIL.search(text)
-        cut = match.start() if match else len(text)
+        cut = min(match.start(), len(text)) if match else len(text)
+        cut = max(cut, len(text) - MAX_TAIL)  # a run this long is not a section number: bound the buffer
         out.append(self._sanitise(text[:cut]))
         self._tail = text[cut:]
         return ""
