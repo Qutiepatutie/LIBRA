@@ -8,12 +8,11 @@ import trash from "../../assets/pages/library/trash-x.svg"
 
 import CategoryPanel from "../../components/library/CategoryPanel.jsx"
 import ExpandedCategory from "../../components/library/ExpandedCategory.jsx"
-import ShowBook from "../../components/library/showbook/ShowBook.jsx"
+import { useBookModal } from "../../components/library/showbook/BookModalProvider.jsx"
 import BookPanel from "../../components/library/BookPanel.jsx"
 
 import { categories, initialFilters } from "./library.constants.js"
 import { useLibraryBooks } from "./useLibraryBooks.js"
-import { useBorrowers } from "../../hooks/useBorrowers.js"
 import CustomButton from "../../components/ui/CustomButton.jsx"
 
 export default function Library() {
@@ -24,7 +23,7 @@ export default function Library() {
             searchBooks,
             fetchBooks } = useLibraryBooks();
     
-    const { allBorrowers, setAllBorrowers } = useBorrowers();
+    const { setActiveBook, setShowBook, showBook, onBooksChanged } = useBookModal();
 
     const [searchQuery, setSearchQuery] = useState("");
     const [filters, setFilters] = useState(initialFilters);
@@ -33,18 +32,9 @@ export default function Library() {
     const [activeCategory, setActiveCategory] = useState("");
     const [showCategory, setShowCategory] = useState(false);    
 
-    const [activeBook, setActiveBook] = useState("");
-    const [showBook, setShowBook] = useState(false);
-
-    // Latest copy of the open title, so copy counts refresh after fetchBooks.
-    const liveBook = (activeBook
-        && Object.values(books).flat().find(b => b.id === activeBook.id))
-        || activeBook;
-
-    const handleUpdateBook = (updatedBook) => {
-        updateBook(updatedBook, activeBook);
-        setActiveBook(updatedBook);
-    }
+    useEffect(() => onBooksChanged(e =>
+        e.type === "edited" ? updateBook(e.book, e.previous) : fetchBooks()
+    ), [onBooksChanged, updateBook, fetchBooks]);
 
     function search(data = filters) {
         searchBooks(searchQuery, data);
@@ -235,19 +225,6 @@ export default function Library() {
                 showBook={showBook}
                 setShowBook={setShowBook}
             />
-            
-            {showBook && (
-                <ShowBook 
-                    key={liveBook.id}
-                    setShowBook={setShowBook}
-                    setActiveBook={setActiveBook}
-                    currBook={liveBook}
-                    onConfirmEdit={handleUpdateBook}
-                    refreshBooks={fetchBooks}
-                    allBorrowers={allBorrowers}
-                    setAllBorrowers={setAllBorrowers}
-                />
-            )}
       </div>
     )
 }
