@@ -1,0 +1,202 @@
+"""Book embeddings, hybrid search (vector + full text + trigram merged with RRF) and similar books.
+
+All SQL uses ``%s`` parameters; user and model text is never formatted into SQL text.
+Read-only except ``embed_books``, which writes only books.embedding*.
+"""
+import hashlib
+import logging
+from collections import defaultdict
+from dataclasses import dataclass
+
+from django.db import connection, transaction
+
+from library.copies import HIDDEN, ROOM_USE, AVAILABLE, title_status
+from library.models import Books, ItemType
+from library.recommender.dewey import subject_token
+from library.recommender.serve import neighbours_for
+
+from . import llm
+from .config import get_config
+from .policies import vector_literal
+
+logger = logging.getLogger(__name__)
+
+RRF_K = 60
+MAX_CANDIDATES = 30
+KEYWORD_MIN_BEFORE_TRIGRAM = 5
+TRIGRAM_THRESHOLD = 0.3
+TITLE_MATCH_THRESHOLD = 0.4
+SIMILAR_VECTOR_LIMIT = 12
+
+
+def _dewey_label(call_number):
+    token = subject_token(call_number)
+    return token[1] if token else None
+
+
+def embed_text(book):
+    """The text that is embedded for a title; never includes the call number."""
+    lines = [book.title]
+    if book.author:
+        lines.append(f"by {book.author}")
+    label = _dewey_label(book.call_number)
+    if label:
+        lines.append(f"Subject: {label}")
+    lines.append(f"Type: {book.item_type}")
+    if book.description:
+        lines.append(book.description)
+    if book.tags:
+        lines.append("Tags: " + ", ".join(str(tag) for tag in book.tags))
+    return "\n".join(lines)
+
+
+@dataclass
+class EmbedReport:
+    embedded: int
+    skipped: int
+    batches: int
+    tokens: int
+
+
+def embed_books(batch_size=100):
+    """Embed non-archived titles whose text or embedding model changed; each batch commits on its own."""
+    model = get_config().embed_model
+    pending, skipped = [], 0
+    for book in Books.objects.filter(is_archived=False).order_by("id"):
+        text = embed_text(book)
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        if book.embedding_hash == digest and book.embedding_model == model and book.embedding is not None:
+            skipped += 1
+        else:
+            pending.append((book, text, digest))
+
+    batches = tokens = 0
+    for start in range(0, len(pending), batch_size):
+        batch = pending[start:start + batch_size]
+        result = llm.embed_with_backoff([text for _, text, _ in batch])
+        for (book, _, digest), vector in zip(batch, result.vectors):
+            book.embedding, book.embedding_model, book.embedding_hash = vector, model, digest
+        with transaction.atomic():
+            Books.objects.bulk_update([b for b, _, _ in batch], ["embedding", "embedding_model", "embedding_hash"])
+        batches += 1
+        tokens += result.tokens
+    return EmbedReport(len(pending), skipped, batches, tokens)
+
+
+def rrf(lists, k=RRF_K):
+    """Reciprocal rank fusion of ranked id lists; ties by id ascending."""
+    scores = defaultdict(float)
+    for ranked in lists:
+        for rank, item in enumerate(ranked, start=1):
+            scores[item] += 1.0 / (k + rank)
+    return sorted(scores, key=lambda item: (-scores[item], item))
+
+
+def _ids(sql, params):
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        return [row[0] for row in cursor.fetchall()]
+
+
+def vector_ids(vec, limit=MAX_CANDIDATES, exclude_ids=()):
+    """Non-archived titles nearest to ``vec`` by cosine distance."""
+    return _ids(
+        "SELECT id FROM books WHERE is_archived = false AND embedding IS NOT NULL "
+        "AND NOT (id = ANY(%s::bigint[])) ORDER BY embedding <=> %s::vector, id LIMIT %s",
+        [list(exclude_ids), vector_literal(vec), int(limit)],
+    )
+
+
+def keyword_ids(query, limit=MAX_CANDIDATES):
+    """Full-text matches, topped up with trigram matches when there are few."""
+    if not query or not query.strip():
+        return []
+    found = _ids(
+        "SELECT id FROM books WHERE is_archived = false "
+        "AND search_tsv @@ websearch_to_tsquery('simple', %s) "
+        "ORDER BY ts_rank_cd(search_tsv, websearch_to_tsquery('simple', %s)) DESC, id LIMIT %s",
+        [query, query, int(limit)],
+    )
+    if len(found) < KEYWORD_MIN_BEFORE_TRIGRAM:
+        fuzzy = _ids(
+            "SELECT id FROM books WHERE is_archived = false "
+            "AND (similarity(title, %s) >= %s OR similarity(author, %s) >= %s) "
+            "ORDER BY GREATEST(similarity(title, %s), similarity(author, %s)) DESC, id LIMIT %s",
+            [query, TRIGRAM_THRESHOLD, query, TRIGRAM_THRESHOLD, query, query, int(limit)],
+        )
+        seen = set(found)
+        found += [i for i in fuzzy if i not in seen]
+    return found[:limit]
+
+
+def availability_sort(ids, statuses):
+    """Drop hidden titles; available and room-use first, then all-out and all-requested; stable."""
+    kept = [i for i in ids if statuses.get(i, {}).get("state", HIDDEN) != HIDDEN]
+    first = (AVAILABLE, ROOM_USE)
+    return [i for i in kept if statuses[i]["state"] in first] + [i for i in kept if statuses[i]["state"] not in first]
+
+
+def candidate_rows(ids, statuses):
+    """The only fields about a title that ever reach the model (SEC-06)."""
+    by_id = {b.pk: b for b in Books.objects.filter(pk__in=list(ids))}
+    return [
+        {"id": b.pk, "title": b.title, "author": b.author, "item_type": b.item_type,
+         "dewey_label": _dewey_label(b.call_number), "status": statuses[b.pk]}
+        for b in (by_id[i] for i in ids if i in by_id)
+    ]
+
+
+def _finish(ranked, include_theses):
+    """Drop theses if asked, attach status, sort availability-first, cap, and build rows."""
+    if not include_theses:
+        theses = set(Books.objects.filter(pk__in=ranked, item_type=ItemType.THESIS).values_list("pk", flat=True))
+        ranked = [i for i in ranked if i not in theses]
+    statuses = title_status(ranked)
+    ordered = availability_sort(ranked, statuses)[:MAX_CANDIDATES]
+    return candidate_rows(ordered, statuses)
+
+
+def search_books(query, include_theses=False, *, embed_timeout=10.0):
+    """Hybrid search; returns (candidate rows, embed tokens). Degrades to keyword-only if embedding fails."""
+    vector_list, tokens = [], 0
+    if embed_timeout > 0 and query and query.strip():
+        try:
+            result = llm.embed([query], timeout=embed_timeout)
+            vector_list, tokens = vector_ids(result.vectors[0]), result.tokens
+        except llm.LLMError as exc:
+            logger.warning("Libby query embedding failed (%s); using keyword search only", exc.code)
+    ranked = rrf([vector_list, keyword_ids(query)])
+    return _finish(ranked, include_theses), tokens
+
+
+def match_title(title):
+    """The non-archived title best matching ``title``: exact (case-insensitive) first, else fuzzy."""
+    exact = Books.objects.filter(is_archived=False, title__iexact=title).order_by("id").first()
+    if exact or not title.strip():
+        return exact
+    ids = _ids(
+        "SELECT id FROM books WHERE is_archived = false AND similarity(title, %s) >= %s "
+        "ORDER BY similarity(title, %s) DESC, id LIMIT 1",
+        [title, TITLE_MATCH_THRESHOLD, title],
+    )
+    return Books.objects.get(pk=ids[0]) if ids else None
+
+
+def find_similar_books(title):
+    """Titles similar to the one named: TF-IDF neighbours fused with stored-embedding neighbours."""
+    book = match_title(title)
+    if book is None:
+        return {"matched": None, "candidates": []}
+    vector_list = []
+    if book.embedding is not None:
+        vector_list = vector_ids(book.embedding, SIMILAR_VECTOR_LIMIT, exclude_ids=[book.pk])
+    ranked = [i for i in rrf([neighbours_for(book, 12), vector_list]) if i != book.pk]
+
+    key = (book.title.lower(), book.author.lower())
+    same_work = {b.pk for b in Books.objects.filter(pk__in=ranked)
+                 if (b.title.lower(), b.author.lower()) == key}
+    ranked = [i for i in ranked if i not in same_work]
+    return {
+        "matched": {"id": book.pk, "title": book.title},
+        "candidates": _finish(ranked, include_theses=book.item_type == ItemType.THESIS),
+    }
