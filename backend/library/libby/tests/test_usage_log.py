@@ -172,7 +172,7 @@ class MessageLogTests(TestCase):
         record = make_record(tools=[{
             "name": "search_books",
             "args": {"query": "x" * 5000, **{f"k{i}": i for i in range(100)}},
-            "refs": {"ids": list(range(500)), "sections": ["s" * 1000] * 100},
+            "refs": {"ids": list(range(500)), "sections": ["s" * 100] * 100},
             "ms": 1,
         }])
         row = write_log(self.profile, question="q", record=record, latency_ms=1)
@@ -183,6 +183,44 @@ class MessageLogTests(TestCase):
         self.assertLessEqual(len(tool["refs"]["sections"]), 30)
         self.assertTrue(all(len(v) <= 200 for v in tool["refs"]["sections"]))
         self.assertLess(len(json.dumps(row.tools)), 20000)
+
+    def test_nested_payload_is_bounded_overall(self):
+        """Per-level caps still allow 30 x 30 x 200 chars; the stored record has a total bound."""
+        nested = {f"a{i}": {f"b{j}": ["z" * 500] * 30 for j in range(30)} for i in range(30)}
+        record = make_record(tools=[{"name": "search_books", "args": nested, "refs": nested, "ms": 1}])
+        row = write_log(self.profile, question="q", record=record, latency_ms=1)
+        tool = row.tools[0]
+        self.assertLessEqual(len(json.dumps(tool["args"])), 4096)
+        self.assertLessEqual(len(json.dumps(tool["refs"])), 4096)
+        self.assertEqual(tool["name"], "search_books")
+        self.assertIs(tool["args"].get("truncated"), True)
+
+    def test_my_loans_error_marker_is_kept_without_content(self):
+        rejected = make_record(tools=[
+            {"name": "get_my_loans", "args": {"user": "x"}, "refs": {"error": "invalid_arguments"}, "ms": 1},
+        ])
+        row = write_log(self.profile, question="q", record=rejected, latency_ms=1)
+        self.assertEqual(row.tools[0]["refs"], {"loans": 0, "fines": 0, "error": "invalid_arguments"})
+        self.assertEqual(row.tools[0]["args"], {})
+
+        ok = make_record(tools=[{"name": "get_my_loans", "args": {}, "refs": {"loans": 2, "fines": 1}, "ms": 1}])
+        self.assertEqual(write_log(self.profile, question="q", record=ok, latency_ms=1).tools[0]["refs"],
+                         {"loans": 2, "fines": 1})
+
+    def test_my_loans_error_marker_cannot_carry_content(self):
+        for hostile in ("Fundamentals of Nursing", "due 2026-12-03", "x" * 100, ["a"], {"t": "x"}, 5):
+            with self.subTest(error=hostile):
+                record = make_record(tools=[
+                    {"name": "get_my_loans", "args": {}, "refs": {"loans": 1, "fines": 0, "error": hostile}, "ms": 1},
+                ])
+                row = write_log(self.profile, question="q", record=record, latency_ms=1)
+                self.assertEqual(row.tools[0]["refs"], {"loans": 1, "fines": 0})
+
+    def test_non_string_status_is_logged_as_error(self):
+        for bad in (["ok"], {"ok": 1}, {"ok"}, 1.5, True):
+            with self.subTest(status=bad):
+                row = write_log(self.profile, question="q", record=make_record(status=bad), latency_ms=1)
+                self.assertEqual(row.status, "error")
 
     def test_normal_tool_records_are_not_altered_by_the_caps(self):
         record = make_record()

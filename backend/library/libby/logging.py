@@ -3,6 +3,9 @@
 The log keeps the question and the answer text for the retention period and nothing else: no IP, user
 agent, name or email, no model input, no output items. For get_my_loans only counts are kept (G-11).
 """
+import json
+import re
+
 from django.db import connection
 
 from library.models import LibbyMessageLog, LibbyStatus
@@ -22,6 +25,8 @@ _STATUSES = set(LibbyStatus.values)
 # Bounds on what a tool record can add to a row: model-chosen arguments must not bloat the log.
 MAX_STRING = 200
 MAX_ITEMS = 30
+MAX_JSON_CHARS = 4096  # stored args / refs of one tool call, serialized
+_ERROR_CODE = re.compile(r"[a-z_]{1,40}")
 _MAX_DEPTH = 3
 
 
@@ -64,21 +69,25 @@ def _cap(value, depth=0):
     return str(value)[:MAX_STRING]
 
 
+def _bounded(value):
+    """_cap's per-level limits do not bound the total; replace an oversized value with a marker."""
+    return value if len(json.dumps(value)) <= MAX_JSON_CHARS else {"truncated": True}
+
+
 def _clean_tool(tool):
     """Reduce a tool record to name/args/refs/ms; get_my_loans keeps counts only."""
     name = str(tool.get("name", ""))[:100]
     if name == "get_my_loans":
         refs = tool.get("refs") if isinstance(tool.get("refs"), dict) else {}
-        return {
-            "name": name,
-            "args": {},
-            "refs": {"loans": _count(refs.get("loans")), "fines": _count(refs.get("fines"))},
-            "ms": _count(tool.get("ms")),
-        }
+        counts = {"loans": _count(refs.get("loans")), "fines": _count(refs.get("fines"))}
+        error = refs.get("error")
+        if isinstance(error, str) and _ERROR_CODE.fullmatch(error):
+            counts["error"] = error  # a short code such as invalid_arguments, never free text
+        return {"name": name, "args": {}, "refs": counts, "ms": _count(tool.get("ms"))}
     return {
         "name": name,
-        "args": _cap(tool["args"]) if isinstance(tool.get("args"), dict) else {},
-        "refs": _cap(tool["refs"]) if isinstance(tool.get("refs"), dict) else {},
+        "args": _bounded(_cap(tool["args"])) if isinstance(tool.get("args"), dict) else {},
+        "refs": _bounded(_cap(tool["refs"])) if isinstance(tool.get("refs"), dict) else {},
         "ms": _count(tool.get("ms")),
     }
 
@@ -94,7 +103,7 @@ def write_log(profile, *, question, record, latency_ms):
         question=question,
         answer=getattr(record, "answer", "") or "",
         tools=tools,
-        status=status if status in _STATUSES else LibbyStatus.ERROR,
+        status=status if isinstance(status, str) and status in _STATUSES else LibbyStatus.ERROR,
         embed_tokens=_count(getattr(record, "embed_tokens", 0)),
         latency_ms=_count(latency_ms),
         model=cfg.chat_model,
