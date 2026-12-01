@@ -53,7 +53,11 @@ export default function ExpandedCategory({ showCategory, setShowCategory, catego
                     e.stopPropagation();
                 }}>
                 <div className={styles.header}>
-                    <p className={styles.headerTitle}>{activeCategory} | {headerTitle}</p>
+                    <p className={styles.headerTitle}>
+                        <span className={styles.code}>{activeCategory}</span>
+                        <span className={styles.divider}> | </span>
+                        <span className={styles.title}>{headerTitle}</span>
+                    </p>
                     <div className={styles.close} onClick={() => setShowCategory(false)}>
                         <img src={close}/>
                     </div>

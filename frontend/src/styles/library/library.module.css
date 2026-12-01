@@ -2,7 +2,6 @@
     display: grid;
     grid-template-columns: 1fr;
     grid-template-rows: auto 4fr;
-    flex-direction: column;
 }
 
 .header {
@@ -81,13 +80,18 @@
     gap: 2em;
     padding-bottom: 2em;
     overflow-y: auto;
+    overflow-x: hidden;
 }
 
 .searching {
-    justify-content: start;
-    align-items: flex-start;
-    align-content: flex-start;
-    padding: 0 clamp(0.5em, 1.5vw, 3em);
+    display: grid;
+    grid-template-columns: repeat(auto-fill, clamp(80px, 8vw, 200px));
+    
+    align-content: start;
+    justify-items: center;
+
+    row-gap: 1em;
+    padding: clamp(0.5em, 2vh, 3.5em) ;
 }
 
 .noBooks {
