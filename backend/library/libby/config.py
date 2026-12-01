@@ -79,6 +79,17 @@ def _valid(raw, cast):
         return False
 
 
+def invalid_numeric_vars():
+    """Names of numeric LIBBY_* variables that are set, non-empty and invalid (whether or not Libby is enabled)."""
+    invalid = []
+    for name in _NUMERIC_VARS:
+        raw = os.environ.get(name)
+        cast = float if name == _TIMEOUT[0] else int
+        if raw is not None and raw.strip() and not _valid(raw, cast):
+            invalid.append(name)
+    return invalid
+
+
 def _problems():
     """(id, message, hint) for each misconfiguration; empty while Libby is disabled. Cheap, no side effects."""
     config = get_config()
@@ -100,15 +111,13 @@ def _problems():
             "OPENAI_API_KEY is empty while LIBBY_ENABLED is true.",
             "Set OPENAI_API_KEY on the server, or set LIBBY_ENABLED=false.",
         ))
-    for name in _NUMERIC_VARS:
-        raw = os.environ.get(name)
+    for name in invalid_numeric_vars():
         cast = float if name == _TIMEOUT[0] else int
-        if raw is not None and raw.strip() and not _valid(raw, cast):
-            problems.append((
-                "libby.E003",
-                f"{name} must be a positive {'number' if cast is float else 'integer'} (got {raw!r}).",
-                f"Fix or unset {name}.",
-            ))
+        problems.append((
+            "libby.E003",
+            f"{name} must be a positive {'number' if cast is float else 'integer'} (got {os.environ.get(name)!r}).",
+            f"Fix or unset {name}.",
+        ))
     if not settings.DEBUG and settings.SECRET_KEY == "dev-secret":
         problems.append((
             "libby.E004",
