@@ -2,12 +2,12 @@ import json
 from io import StringIO
 from unittest import mock
 
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import TestCase
 
 from library.libby.books import (
     availability_sort, candidate_rows, embed_books, embed_text, find_similar_books, keyword_ids, match_title,
-    rrf, search_books,
+    rrf, search_books, vector_ids,
 )
 from library.libby.llm import LLMError
 from library.libby.testing import FakeEmbedder, fake_embed
@@ -79,6 +79,15 @@ class EmbedBooksTests(BookFixtures, TestCase):
             report = embed_books(batch_size=2)
         self.assertEqual((report.batches, fake.calls, report.embedded), (2, 2, 3))
         self.assertGreater(report.tokens, 0)
+
+    def test_non_positive_batch_size_rejected(self):
+        self.make_book("610.1 A", "Alpha", "A")
+        for size in ("0", "-5"):
+            with self.subTest(size=size), FakeEmbedder() as fake, self.assertRaises(CommandError):
+                call_command("embed_books", batch_size=int(size), stdout=StringIO())
+            self.assertEqual(fake.calls, 0)
+        with self.assertRaises(ValueError):
+            embed_books(batch_size=0)
 
     def test_command(self):
         self.make_book("610.1 A", "Alpha", "A")
@@ -196,6 +205,38 @@ class SearchTests(BookFixtures, TestCase):
         self.assertEqual([r["dewey_label"] for r in rows], ["Medicine & health", None])
         self.assertTrue(all(set(r) == ROW_KEYS for r in rows))
 
+    def test_search_caps_at_30_available_first(self):
+        first = self.make_book("610.0 X", "Nursing Volume 0", "A")
+        for n in range(1, 35):
+            self.make_book(f"610.{n} X", f"Nursing Volume {n}", "A")
+        self.loan(first.copies.get())
+        with FakeEmbedder():
+            rows, _ = search_books("Nursing")
+        self.assertEqual(len(rows), 30)
+        self.assertNotEqual(rows[0]["id"], first.pk)
+        self.assertEqual(rows[0]["status"]["state"], "available")
+
+    def test_theses_do_not_use_candidate_slots(self):
+        for n in range(5):
+            self.make_book(f"TH {n}", f"Nursing Thesis {n}", "S", item_type=ItemType.THESIS)
+        books = [self.make_book(f"610.{n} X", f"Nursing Volume {n}", "A") for n in range(3)]
+        self.assertEqual(keyword_ids("Nursing", limit=3, include_theses=False), [b.pk for b in books])
+        self.assertEqual(len(keyword_ids("Nursing", limit=3)), 3)
+        self.seed(*books)
+        thesis = Books.objects.filter(item_type=ItemType.THESIS).first()
+        self.seed(thesis)
+        vec = fake_embed(embed_text(thesis))
+        self.assertNotIn(thesis.pk, vector_ids(vec, 30, include_theses=False))
+        self.assertIn(thesis.pk, vector_ids(vec, 30))
+
+    def test_trigram_runs_only_below_five_keyword_hits(self):
+        near = self.make_book("610.9 N", "Nursin", "Z")  # no full-text hit for "nursing"; trigram would find it
+        for n in range(4):
+            self.make_book(f"610.{n} X", f"Nursing Handbook {n}", "A")
+        self.assertIn(near.pk, keyword_ids("Nursing"))
+        self.make_book("610.4 X", "Nursing Handbook 4", "A")
+        self.assertNotIn(near.pk, keyword_ids("Nursing"))
+
     def test_keyword_limit(self):
         for n in range(8):
             self.make_book(f"610.{n} X", f"Nursing Volume {n}", "A")
@@ -235,6 +276,19 @@ class SimilarTests(BookFixtures, TestCase):
         t2 = self.make_book("TH 2", "Other Thesis", "S", item_type=ItemType.THESIS)
         BookRecommendation.objects.create(book=thesis, recommended=t2, rank=1, score=0.5)
         self.assertEqual(self.ids(find_similar_books("Alpha Thesis")["candidates"]), [t2.pk])
+
+    def test_similar_hidden_match_is_not_returned(self):
+        lost = self.make_book("610.1 A", "Lost Title", "A")
+        BookCopy.objects.filter(book=lost).update(condition=ConditionChoices.LOST)
+        self.assertEqual(find_similar_books("Lost Title"), {"matched": None, "candidates": []})
+
+    def test_same_edition_comparison_ignores_case_and_whitespace(self):
+        noli = self.make_book("RIZ 1", "Noli Me Tangere", "Jose Rizal")
+        edition = self.make_book("RIZ 2", "  noli   ME tangere ", "JOSE  Rizal ")
+        other = self.make_book("RIZ 3", "El Filibusterismo", "Jose Rizal")
+        BookRecommendation.objects.create(book=noli, recommended=edition, rank=1, score=0.9)
+        BookRecommendation.objects.create(book=noli, recommended=other, rank=2, score=0.8)
+        self.assertEqual(self.ids(find_similar_books("Noli Me Tangere")["candidates"]), [other.pk])
 
     def test_similar_no_match(self):
         self.make_book("610.1 A", "Alpha", "A")

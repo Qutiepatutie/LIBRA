@@ -29,6 +29,11 @@ TITLE_MATCH_THRESHOLD = 0.4
 SIMILAR_VECTOR_LIMIT = 12
 
 
+def _norm(text):
+    """Case-insensitive, whitespace-insensitive form for comparing titles and authors."""
+    return " ".join(text.lower().split())
+
+
 def _dewey_label(call_number):
     token = subject_token(call_number)
     return token[1] if token else None
@@ -60,6 +65,8 @@ class EmbedReport:
 
 def embed_books(batch_size=100):
     """Embed non-archived titles whose text or embedding model changed; each batch commits on its own."""
+    if batch_size < 1:
+        raise ValueError("batch_size must be at least 1")
     model = get_config().embed_model
     pending, skipped = [], 0
     for book in Books.objects.filter(is_archived=False).order_by("id"):
@@ -98,31 +105,33 @@ def _ids(sql, params):
         return [row[0] for row in cursor.fetchall()]
 
 
-def vector_ids(vec, limit=MAX_CANDIDATES, exclude_ids=()):
-    """Non-archived titles nearest to ``vec`` by cosine distance."""
+def vector_ids(vec, limit=MAX_CANDIDATES, exclude_ids=(), *, include_theses=True):
+    """Non-archived titles nearest to ``vec`` by cosine distance (theses only if asked, so they use no slots)."""
     return _ids(
         "SELECT id FROM books WHERE is_archived = false AND embedding IS NOT NULL "
+        "AND (%s::boolean OR item_type <> %s) "
         "AND NOT (id = ANY(%s::bigint[])) ORDER BY embedding <=> %s::vector, id LIMIT %s",
-        [list(exclude_ids), vector_literal(vec), int(limit)],
+        [include_theses, ItemType.THESIS, list(exclude_ids), vector_literal(vec), int(limit)],
     )
 
 
-def keyword_ids(query, limit=MAX_CANDIDATES):
+def keyword_ids(query, limit=MAX_CANDIDATES, *, include_theses=True):
     """Full-text matches, topped up with trigram matches when there are few."""
     if not query or not query.strip():
         return []
     found = _ids(
-        "SELECT id FROM books WHERE is_archived = false "
+        "SELECT id FROM books WHERE is_archived = false AND (%s::boolean OR item_type <> %s) "
         "AND search_tsv @@ websearch_to_tsquery('simple', %s) "
         "ORDER BY ts_rank_cd(search_tsv, websearch_to_tsquery('simple', %s)) DESC, id LIMIT %s",
-        [query, query, int(limit)],
+        [include_theses, ItemType.THESIS, query, query, int(limit)],
     )
     if len(found) < KEYWORD_MIN_BEFORE_TRIGRAM:
         fuzzy = _ids(
-            "SELECT id FROM books WHERE is_archived = false "
+            "SELECT id FROM books WHERE is_archived = false AND (%s::boolean OR item_type <> %s) "
             "AND (similarity(title, %s) >= %s OR similarity(author, %s) >= %s) "
             "ORDER BY GREATEST(similarity(title, %s), similarity(author, %s)) DESC, id LIMIT %s",
-            [query, TRIGRAM_THRESHOLD, query, TRIGRAM_THRESHOLD, query, query, int(limit)],
+            [include_theses, ItemType.THESIS, query, TRIGRAM_THRESHOLD, query, TRIGRAM_THRESHOLD,
+             query, query, int(limit)],
         )
         seen = set(found)
         found += [i for i in fuzzy if i not in seen]
@@ -162,10 +171,11 @@ def search_books(query, include_theses=False, *, embed_timeout=10.0):
     if embed_timeout > 0 and query and query.strip():
         try:
             result = llm.embed([query], timeout=embed_timeout)
-            vector_list, tokens = vector_ids(result.vectors[0]), result.tokens
+            vector_list = vector_ids(result.vectors[0], include_theses=include_theses)
+            tokens = result.tokens
         except llm.LLMError as exc:
             logger.warning("Libby query embedding failed (%s); using keyword search only", exc.code)
-    ranked = rrf([vector_list, keyword_ids(query)])
+    ranked = rrf([vector_list, keyword_ids(query, include_theses=include_theses)])
     return _finish(ranked, include_theses), tokens
 
 
@@ -185,16 +195,16 @@ def match_title(title):
 def find_similar_books(title):
     """Titles similar to the one named: TF-IDF neighbours fused with stored-embedding neighbours."""
     book = match_title(title)
-    if book is None:
-        return {"matched": None, "candidates": []}
+    if book is None or title_status([book.pk])[book.pk]["state"] == HIDDEN:
+        return {"matched": None, "candidates": []}  # hidden titles are never returned by any book tool
     vector_list = []
     if book.embedding is not None:
         vector_list = vector_ids(book.embedding, SIMILAR_VECTOR_LIMIT, exclude_ids=[book.pk])
     ranked = [i for i in rrf([neighbours_for(book, 12), vector_list]) if i != book.pk]
 
-    key = (book.title.lower(), book.author.lower())
+    key = (_norm(book.title), _norm(book.author))
     same_work = {b.pk for b in Books.objects.filter(pk__in=ranked)
-                 if (b.title.lower(), b.author.lower()) == key}
+                 if (_norm(b.title), _norm(b.author)) == key}
     ranked = [i for i in ranked if i not in same_work]
     return {
         "matched": {"id": book.pk, "title": book.title},
