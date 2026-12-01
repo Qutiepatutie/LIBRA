@@ -210,3 +210,18 @@ def find_similar_books(title):
         "matched": {"id": book.pk, "title": book.title},
         "candidates": _finish(ranked, include_theses=book.item_type == ItemType.THESIS),
     }
+
+
+def status_matches(title, limit=5):
+    """Titles matching ``title`` (exact first, then trigram) with their availability; hidden ones dropped."""
+    ids = list(Books.objects.filter(is_archived=False, title__iexact=title).order_by("id").values_list("pk", flat=True))
+    if title.strip():
+        ids += [i for i in _ids(
+            "SELECT id FROM books WHERE is_archived = false AND similarity(title, %s) >= %s "
+            "ORDER BY similarity(title, %s) DESC, id LIMIT %s",
+            [title, TRIGRAM_THRESHOLD, title, int(limit) + 5],
+        ) if i not in ids]
+    statuses = title_status(ids)
+    kept = [i for i in ids if statuses[i]["state"] != HIDDEN][:limit]
+    by_id = {b.pk: b for b in Books.objects.filter(pk__in=kept)}
+    return [{"id": i, "title": by_id[i].title, "author": by_id[i].author, "status": statuses[i]} for i in kept]
