@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from library.copies import title_status
 from library.models import BorrowRecords, LoanFine, StatusChoices
-from library.user_analytics import OPEN_STATUSES
+from library.user_analytics import OPEN_STATUSES, library_timezone
 
 from . import books as book_search
 from . import grounding, llm, policies
@@ -87,8 +87,9 @@ def wrap_rows(tag, data):
 
 
 def _clean_string(value):
-    """Control characters out (a NUL would fail the whole query); line breaks become spaces."""
-    return "".join(" " if c in "\t\n\r" else c for c in value if unicodedata.category(c) != "Cc")
+    """Control characters and lone surrogates out (either would make the DB driver fail the turn);
+    line breaks become spaces."""
+    return "".join(" " if c in "\t\n\r" else c for c in value if unicodedata.category(c) not in ("Cc", "Cs"))
 
 
 def _validate(name, raw):
@@ -132,7 +133,7 @@ def _iso(value):
     if value is None:
         return None
     if hasattr(value, "tzinfo") and timezone.is_aware(value):
-        value = timezone.localtime(value)
+        value = timezone.localtime(value, library_timezone())
     return (value.date() if hasattr(value, "date") else value).isoformat()
 
 
@@ -173,6 +174,8 @@ class Toolbox:
             return UNKNOWN
         args = _validate(name, arguments) if name != "show_books" else self._validate_show(arguments)
         if args is None:
+            # Recorded so an argument error is not mistaken for "no results"; the input itself is never logged.
+            self.state.records.append({"name": name, "args": {}, "refs": {"error": "invalid_arguments"}, "ms": 0})
             return INVALID
         started = time.monotonic()
         output, log_args, refs = handler(args)
@@ -206,11 +209,11 @@ def build_tools(profile, role, today, deadline=None, clock=time.monotonic):
     def search_policies(args):
         budget = embed_budget()
         if budget <= 0:
-            return TIMEOUT, args, {"sections": []}
+            return TIMEOUT, args, {"sections": [], "error": "timeout"}
         try:
             chunks, tokens = policies.search_policies(args["query"], embed_timeout=budget)
         except llm.LLMError:
-            return UNAVAILABLE, args, {"sections": []}
+            return UNAVAILABLE, args, {"sections": [], "error": "unavailable"}
         state.embed_tokens += tokens
         out = []
         for chunk in chunks:

@@ -180,16 +180,23 @@ def search_books(query, include_theses=False, *, embed_timeout=10.0):
 
 
 def match_title(title):
-    """The non-archived title best matching ``title``: exact (case-insensitive) first, else fuzzy."""
-    exact = Books.objects.filter(is_archived=False, title__iexact=title).order_by("id").first()
-    if exact or not title.strip():
-        return exact
-    ids = _ids(
-        "SELECT id FROM books WHERE is_archived = false AND similarity(title, %s) >= %s "
-        "ORDER BY similarity(title, %s) DESC, id LIMIT 1",
-        [title, TITLE_MATCH_THRESHOLD, title],
-    )
-    return Books.objects.get(pk=ids[0]) if ids else None
+    """The best visible non-archived title for ``title``: exact (case-insensitive) first, else fuzzy.
+
+    Several records can share a title; the lowest id may be hidden (all copies lost), so candidates are
+    tried in order until one is visible. Returns None when none is.
+    """
+    ids = list(Books.objects.filter(is_archived=False, title__iexact=title).order_by("id").values_list("pk", flat=True))
+    if not ids and title.strip():
+        ids = _ids(
+            "SELECT id FROM books WHERE is_archived = false AND similarity(title, %s) >= %s "
+            "ORDER BY similarity(title, %s) DESC, id LIMIT 5",
+            [title, TITLE_MATCH_THRESHOLD, title],
+        )
+    statuses = title_status(ids)
+    for book_id in ids:
+        if statuses[book_id]["state"] != HIDDEN:
+            return Books.objects.get(pk=book_id)
+    return None
 
 
 def find_similar_books(title):

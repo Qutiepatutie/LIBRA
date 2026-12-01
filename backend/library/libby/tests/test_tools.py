@@ -114,6 +114,31 @@ class DispatchTests(ToolFixtures, TestCase):
         with FakeEmbedder():
             self.assertTrue(self.tools().dispatch("search_policies", json.dumps({"query": "a\x00b"})).startswith("<policy_text>"))
 
+    def test_lone_surrogates_stripped_from_string_args(self):
+        self.make_book("610.1 A", "Rizal Nursing", "Smith")
+        raw = '{"query": "rizal\\ud800nursing", "include_theses": false}'
+        with FakeEmbedder() as fake:
+            out = self.tools().dispatch("search_books", raw)
+        self.assertNotEqual(out, INVALID)
+        self.assertIn("rizalnursing", " ".join(fake.texts))
+        self.assertTrue(self.tools().dispatch("get_book_status", '{"title": "x\\udc00y"}').startswith("<catalog_rows>"))
+
+    def test_tool_errors_are_recorded_as_errors(self):
+        box = self.tools()
+        box.dispatch("search_books", '{"query": 5}')
+        box.dispatch("not_a_tool", "{}")
+        from library.libby.llm import LLMError
+        with mock.patch("library.libby.llm.embed", side_effect=LLMError("model_error")):
+            box.dispatch("search_policies", json.dumps({"query": "water"}))
+        late = self.tools(deadline=10.0, clock=lambda: 10.0)
+        late.dispatch("search_policies", json.dumps({"query": "water"}))
+        self.assertEqual(box.state.records[0]["name"], "search_books")
+        self.assertEqual(box.state.records[0]["refs"], {"error": "invalid_arguments"})
+        self.assertEqual(box.state.records[0]["args"], {})  # invalid input is never logged
+        self.assertEqual(len(box.state.records), 2)  # an unknown tool name is not logged
+        self.assertEqual(box.state.records[1]["refs"], {"sections": [], "error": "unavailable"})
+        self.assertEqual(late.state.records[0]["refs"], {"sections": [], "error": "timeout"})
+
     def test_show_books_records_last_call(self):
         box = self.tools()
         box.state.candidate_ids.update({1, 2, 3})
@@ -163,6 +188,14 @@ class LoanTests(ToolFixtures, TestCase):
         data = payload(self.tools().dispatch("get_my_loans", "{}"), "my_loans")
         self.assertEqual(len(data["fines"]), 1)
         self.assertEqual(data["fines"][0]["balance"], "0.00")
+
+    def test_borrow_date_is_manila_time(self):
+        from datetime import datetime, timezone as dt_timezone
+        book = self.make_book("610.1 A", "Early Checkout", "A")
+        loan = self.loan(self.profile, book, due=date(2026, 12, 8))
+        BorrowRecords.objects.filter(pk=loan.pk).update(borrow_date=datetime(2026, 11, 30, 16, 30, tzinfo=dt_timezone.utc))
+        data = payload(self.tools().dispatch("get_my_loans", "{}"), "my_loans")
+        self.assertEqual(data["loans"][0]["borrow_date"], "2026-12-01")  # 00:30 Manila, not 30 Nov in UTC
 
     def test_my_loans_output_keys_exact(self):
         self.make_loans(self.profile, "Mine")
@@ -271,6 +304,16 @@ class BookToolTests(ToolFixtures, TestCase):
         self.assertNotIn(lost.pk, [r["id"] for r in rows])  # fuzzy neighbours may appear, the hidden title not
         self.assertIn(exact.pk, box.state.candidate_ids)
         self.assertNotIn(lost.pk, box.state.candidate_ids)
+
+    def test_visible_edition_preferred_when_lowest_id_is_hidden(self):
+        hidden = self.make_book("610.1 A", "Gray's Anatomy", "A")
+        visible = self.make_book("610.2 B", "Gray's Anatomy", "B")
+        BookCopy.objects.filter(book=hidden).update(condition=ConditionChoices.LOST)
+        box = self.tools()
+        result = payload(box.dispatch("find_similar_books", json.dumps({"title": "gray's anatomy"})), "catalog_rows")
+        self.assertEqual(result["matched"]["id"], visible.pk)
+        rows = payload(box.dispatch("get_book_status", json.dumps({"title": "Gray's Anatomy"})), "catalog_rows")
+        self.assertEqual([r["id"] for r in rows if r["title"] == "Gray's Anatomy"], [visible.pk])
 
     def test_tool_respects_deadline(self):
         self.make_book("610.1 A", "Nursing Basics", "Smith")

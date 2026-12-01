@@ -290,6 +290,15 @@ class SimilarTests(BookFixtures, TestCase):
         BookRecommendation.objects.create(book=noli, recommended=other, rank=2, score=0.8)
         self.assertEqual(self.ids(find_similar_books("Noli Me Tangere")["candidates"]), [other.pk])
 
+    def test_match_title_skips_hidden_edition(self):
+        hidden = self.make_book("610.1 A", "Gray's Anatomy", "A")
+        visible = self.make_book("610.2 B", "Gray's Anatomy", "B")
+        BookCopy.objects.filter(book=hidden).update(condition=ConditionChoices.LOST)
+        self.assertEqual(match_title("Gray's Anatomy").pk, visible.pk)
+        self.assertEqual(find_similar_books("Gray's Anatomy")["matched"]["id"], visible.pk)
+        BookCopy.objects.filter(book=visible).update(condition=ConditionChoices.DAMAGED)
+        self.assertIsNone(match_title("Gray's Anatomy"))
+
     def test_similar_no_match(self):
         self.make_book("610.1 A", "Alpha", "A")
         self.assertEqual(find_similar_books("Harry Potter"), {"matched": None, "candidates": []})
