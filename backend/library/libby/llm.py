@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 EMBED_CLIENT_TIMEOUT = 10.0
 BACKOFF_SLEEPS = (2, 4, 8)
+READ_TIMEOUT_CAP = 15.0
 
 
 class LLMError(Exception):
@@ -83,11 +84,14 @@ def get_embed_client():
     return _build_client(max_retries=1, timeout=EMBED_CLIENT_TIMEOUT)
 
 
-def _map_sdk_error(exc):
-    # APITimeoutError is a subclass of APIConnectionError, so it must be tested first.
-    if isinstance(exc, openai.APITimeoutError):
+def _map_error(exc):
+    """LLMError for an SDK or transport error, or None for anything else (callers then re-raise it)."""
+    # APITimeoutError is a subclass of APIConnectionError, so timeouts are tested first.
+    if isinstance(exc, (openai.APITimeoutError, httpx.TimeoutException)):
         return LLMError("timeout", "model request timed out")
-    return LLMError("model_error", f"model request failed ({type(exc).__name__})")
+    if isinstance(exc, (openai.OpenAIError, httpx.HTTPError)):
+        return LLMError("model_error", f"model request failed ({type(exc).__name__})")
+    return None
 
 
 def _usage_from(response):
@@ -110,6 +114,7 @@ def stream_round(input_items, tools, *, deadline, clock=time.monotonic):
     config = get_config()
     client = get_client()
     stream = None
+    error = None
     try:
         try:
             stream = client.responses.create(
@@ -121,15 +126,19 @@ def stream_round(input_items, tools, *, deadline, clock=time.monotonic):
                 stream=True,
                 store=False,
                 include=["reasoning.encrypted_content"],
-                timeout=httpx.Timeout(max(1.0, deadline - clock()), connect=5.0),
+                # Per-read timeout: capped so a stream that stalls after the last event is cut quickly;
+                # the deadline check on every event enforces the total budget.
+                timeout=httpx.Timeout(min(READ_TIMEOUT_CAP, max(1.0, deadline - clock())), connect=5.0),
             )
             return (yield from _consume(stream, deadline, clock))
         except LLMError:
             raise
-        except openai.OpenAIError as exc:
-            raise _map_sdk_error(exc) from None
-        except httpx.TimeoutException:
-            raise LLMError("timeout", "model request timed out") from None
+        except Exception as exc:
+            error = _map_error(exc)
+            if error is None:
+                raise
+        # Raised outside the except block so no __context__ keeps the SDK error (it holds the key's headers).
+        raise error
     finally:
         close = getattr(stream, "close", None)
         if close is not None:
@@ -183,23 +192,37 @@ def _embed_request(client, texts, timeout):
 
 def embed(texts, *, timeout=10.0):
     """Query-time embeddings."""
+    error = None
     try:
         return _embed_request(get_embed_client(), texts, timeout)
-    except openai.OpenAIError as exc:
-        raise _map_sdk_error(exc) from None
-    except httpx.TimeoutException:
-        raise LLMError("timeout", "embedding request timed out") from None
+    except LLMError:
+        raise
+    except Exception as exc:
+        error = _map_error(exc)
+        if error is None:
+            raise
+    raise error
 
 
 def embed_with_backoff(texts, *, sleep=time.sleep):
-    """Command-time embeddings: one try plus three retries (2/4/8 s) on rate-limit or connection errors."""
+    """Command-time embeddings: one try plus three retries (2/4/8 s) on rate-limit or connection errors.
+
+    Uses the max_retries=0 chat client on purpose: this function owns the retries.
+    """
     client = get_client()
     for attempt in range(len(BACKOFF_SLEEPS) + 1):
+        error = None
         try:
             return _embed_request(client, texts, 30.0)
-        except (openai.RateLimitError, openai.APIConnectionError):
-            if attempt == len(BACKOFF_SLEEPS):
-                raise LLMError("model_error", "embedding failed after retries") from None
-            sleep(BACKOFF_SLEEPS[attempt])
-        except openai.OpenAIError as exc:
-            raise _map_sdk_error(exc) from None
+        except LLMError:
+            raise
+        except (openai.RateLimitError, openai.APIConnectionError, httpx.TransportError):
+            if attempt < len(BACKOFF_SLEEPS):
+                sleep(BACKOFF_SLEEPS[attempt])
+                continue
+            error = LLMError("model_error", "embedding failed after retries")
+        except Exception as exc:
+            error = _map_error(exc)
+            if error is None:
+                raise
+        raise error

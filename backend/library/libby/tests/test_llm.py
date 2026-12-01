@@ -9,7 +9,7 @@ import openai
 from django.test import SimpleTestCase
 
 from library.libby import llm
-from library.libby.llm import FunctionCall, LLMError, embed, embed_with_backoff, get_client, stream_round
+from library.libby.llm import FunctionCall, LLMError, Usage, embed, embed_with_backoff, get_client, stream_round
 from library.libby.testing import FakeEmbedder, ScriptedModel, fake_embed
 
 TOOL = {"type": "function", "name": "search_books", "parameters": {"type": "object"}}
@@ -44,6 +44,8 @@ class FakeStream:
         for number, event in enumerate(self.events):
             if self.on_event:
                 self.on_event(number)
+            if isinstance(event, Exception):
+                raise event
             yield event
 
     def close(self):
@@ -181,7 +183,50 @@ class StreamRoundTests(SimpleTestCase):
             run(FakeClient(error=error))
         self.assertNotIn("SECRET", str(ctx.exception))
         self.assertIsNone(ctx.exception.__cause__)
-        self.assertTrue(ctx.exception.__suppress_context__)
+        self.assertIsNone(ctx.exception.__context__)  # the SDK error holds request headers with the key
+
+    def test_no_context_on_any_mapped_error(self):
+        auth = openai.AuthenticationError(
+            "Incorrect API key", response=httpx.Response(401, request=REQUEST), body=None)
+        errors = [auth, openai.APITimeoutError(request=REQUEST), openai.APIConnectionError(request=REQUEST),
+                  httpx.ReadTimeout("slow"), httpx.ReadError("dropped")]
+        for error in errors:
+            with self.subTest(error=type(error).__name__):
+                with self.assertRaises(LLMError) as ctx:
+                    run(FakeClient(error=error))
+                self.assertIsNone(ctx.exception.__cause__)
+                self.assertIsNone(ctx.exception.__context__)
+                client = embeddings_client(errors=[error])
+                with mock.patch.object(llm, "get_embed_client", return_value=client),                         self.assertRaises(LLMError) as ctx:
+                    embed(["x"])
+                self.assertIsNone(ctx.exception.__cause__)
+                self.assertIsNone(ctx.exception.__context__)
+        client = embeddings_client(errors=[auth])
+        with mock.patch.object(llm, "get_client", return_value=client), self.assertRaises(LLMError) as ctx:
+            embed_with_backoff(["x"], sleep=lambda s: None)
+        self.assertIsNone(ctx.exception.__context__)
+        rate = openai.RateLimitError("slow", response=httpx.Response(429, request=REQUEST), body=None)
+        client = embeddings_client(errors=[rate] * 4)
+        with mock.patch.object(llm, "get_client", return_value=client), self.assertRaises(LLMError) as ctx:
+            embed_with_backoff(["x"], sleep=lambda s: None)
+        self.assertIsNone(ctx.exception.__context__)
+
+    def test_transport_error_mid_stream_maps(self):
+        client = FakeClient([delta("a"), httpx.ReadError("peer closed connection"), completed()])
+        with self.assertRaises(LLMError) as ctx:
+            run(client)
+        self.assertEqual(ctx.exception.code, "model_error")
+        self.assertIsNone(ctx.exception.__context__)
+        self.assertTrue(client.stream.closed)
+
+    def test_read_timeout_capped(self):
+        client = FakeClient([completed()])
+        run(client, deadline=200.0)
+        self.assertEqual(client.kwargs["timeout"].read, 15.0)
+        self.assertEqual(client.kwargs["timeout"].connect, 5.0)
+        client = FakeClient([completed()])
+        run(client, deadline=100.2)
+        self.assertEqual(client.kwargs["timeout"].read, 1.0)
 
     def test_deadline_already_passed(self):
         client = FakeClient([completed()])
@@ -193,10 +238,17 @@ class StreamRoundTests(SimpleTestCase):
     def test_deadline_checked_on_non_text_events(self):
         clock = FakeClock()
         events = [ns(type="response.reasoning_summary_text.delta", delta="x") for _ in range(50)]
-        client = FakeClient(events, on_event=lambda n: setattr(clock, "now", 100.0 + n))
+        seen = []
+
+        def on_event(n):
+            seen.append(n)
+            clock.now = 100.0 + n
+
+        client = FakeClient(events, on_event=on_event)
         with self.assertRaises(LLMError) as ctx:
             run(client, deadline=110.0, clock=clock)
         self.assertEqual(ctx.exception.code, "timeout")
+        self.assertEqual(max(seen), 10)  # stopped at the first event past the deadline, not later
         self.assertTrue(client.stream.closed)
 
     def test_stream_closed_on_generator_close(self):
@@ -328,6 +380,23 @@ class FakesTests(SimpleTestCase):
         self.assertEqual((second[1].usage.input_tokens, second[1].usage.reasoning_tokens), (10, 3))
         self.assertEqual(model.inputs[0], [{"role": "user", "content": "q"}])
         self.assertEqual(model.tools[0], [TOOL])
+
+    def test_scripted_reasoning_item_and_order(self):
+        rounds = [[("reasoning", "r1"), ("call", "search_books", {"query": "x"}, "c1"), ("text", "a"), ("text", "b")]]
+        with ScriptedModel(rounds, usage=Usage(1, 2, 3, 4)):
+            _, result = drive(llm.stream_round([], [], deadline=1.0))
+        self.assertEqual([i["type"] for i in result.output_items], ["reasoning", "function_call", "message"])
+        self.assertEqual(result.output_items[0], {"type": "reasoning", "id": "r1", "summary": [],
+                                                   "encrypted_content": "enc-r1"})
+        self.assertEqual(result.output_items[2]["content"][0]["text"], "ab")
+        self.assertEqual(result.text, "ab")
+        self.assertEqual(result.usage, Usage(1, 2, 3, 4))
+
+    def test_scripted_text_before_call_keeps_order(self):
+        rounds = [[("text", "hi"), ("call", "t", {}, "c1"), ("reasoning", "r2")]]
+        with ScriptedModel(rounds):
+            _, result = drive(llm.stream_round([], [], deadline=1.0))
+        self.assertEqual([i["type"] for i in result.output_items], ["message", "function_call", "reasoning"])
 
     def test_scripted_error_steps(self):
         for step, code in ((("timeout",), "timeout"), (("error",), "model_error")):

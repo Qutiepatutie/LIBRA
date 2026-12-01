@@ -51,12 +51,15 @@ class FakeEmbedder:
 class ScriptedModel:
     """Context manager replacing llm.stream_round with scripted rounds.
 
-    Steps: ("text", str) | ("call", name, args_dict, call_id) | ("refuse",) | ("incomplete",)
-    | ("timeout",) | ("error",). Records .inputs (deep copy per round) and .tools.
+    Steps: ("text", str) | ("call", name, args_dict, call_id) | ("reasoning", item_id) | ("refuse",)
+    | ("incomplete",) | ("timeout",) | ("error",). Output items are built in step order (consecutive and
+    later text steps extend the one message item). Records .inputs (deep copy per round) and .tools.
+    ``usage`` is the Usage returned by every round (default 10/2/5/3).
     """
 
-    def __init__(self, rounds):
+    def __init__(self, rounds, usage=None):
         self.rounds = rounds
+        self.usage = usage or Usage(10, 2, 5, 3)
         self.inputs = []
         self.tools = []
         self._patch = None
@@ -67,18 +70,24 @@ class ScriptedModel:
         self.tools.append(tools)
         if index >= len(self.rounds):
             raise AssertionError(f"stream_round called {index + 1} times; only {len(self.rounds)} rounds scripted")
-        text, items, calls = [], [], []
+        text, items, calls, message = [], [], [], None
         status, reason = "completed", None
         for step in self.rounds[index]:
             kind = step[0]
             if kind == "text":
+                if message is None:
+                    message = {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": ""}]}
+                    items.append(message)
                 text.append(step[1])
+                message["content"][0]["text"] = "".join(text)
                 yield step[1]
             elif kind == "call":
                 _, name, args, call_id = step
                 arguments = json.dumps(args)
                 items.append({"type": "function_call", "call_id": call_id, "name": name, "arguments": arguments})
                 calls.append(FunctionCall(call_id, name, arguments))
+            elif kind == "reasoning":
+                items.append({"type": "reasoning", "id": step[1], "summary": [], "encrypted_content": f"enc-{step[1]}"})
             elif kind == "refuse":
                 status = "refused"
             elif kind == "incomplete":
@@ -89,10 +98,7 @@ class ScriptedModel:
                 raise LLMError("model_error", "scripted error")
             else:
                 raise ValueError(f"unknown scripted step {kind!r}")
-        if text:
-            items.insert(0, {"type": "message", "role": "assistant",
-                             "content": [{"type": "output_text", "text": "".join(text)}]})
-        return RoundResult(status, items, calls, "".join(text), Usage(10, 2, 5, 3), reason)
+        return RoundResult(status, items, calls, "".join(text), copy.copy(self.usage), reason)
 
     def __enter__(self):
         self._patch = mock.patch.object(llm, "stream_round", self._stream_round)
