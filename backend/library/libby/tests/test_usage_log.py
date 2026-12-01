@@ -439,3 +439,19 @@ class InvalidNumericVarsTests(TestCase):
         with env(LIBBY_ENABLED="true", OPENAI_API_KEY="k", LIBBY_DAILY_LIMIT="-1"):
             with self.assertLogs("library.libby.config", "WARNING"):
                 self.assertIn("libby.E003", config.config_errors())
+
+
+class AnswerCleaningTests(TestCase):
+    def test_control_characters_and_surrogates_in_the_answer_do_not_lose_the_row(self):
+        from types import SimpleNamespace
+
+        from library.libby.llm import Usage
+        from library.libby.logging import write_log
+
+        user = UserLogin.objects.create_user("clean@example.com", "pw")
+        profile = UserProfile.objects.create(user=user, id_number="clean-1")
+        record = SimpleNamespace(status="ok", answer="ans" + chr(0) + "wer" + chr(0xD800) + chr(10) + "end",
+                                 tools=[], usage=Usage(), embed_tokens=0)
+        row = write_log(profile, question="q", record=record, latency_ms=1)
+        row.refresh_from_db()
+        self.assertEqual(row.answer, "answer" + chr(10) + "end")

@@ -6,12 +6,12 @@ from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
-from library.libby import agent, tools
+from library.libby import tools
 from library.libby.agent import TurnRecord, build_input, render_system_prompt, run_turn
 from library.libby.llm import Usage
 from library.libby.policies import ingest_policies
 from library.libby.testing import FakeEmbedder, ScriptedModel
-from library.models import BookCopy, Books, BorrowRecords, ConditionChoices, PolicyChunk, StatusChoices
+from library.models import BookRecommendation, BorrowRecords, PolicyChunk, StatusChoices
 from library.test_recommender_build import RecommenderFixtures
 
 TODAY = date(2026, 12, 1)
@@ -347,6 +347,32 @@ class LoopTests(AgentCase):
                 events = self.run_turn([], record=record)
         self.assertEqual(events[-1], ("error", {"code": "model_error"}))
         self.assertFalse(record.model_called)
+
+
+class SimilarTurnTests(AgentCase):
+    def test_matched_book_and_its_editions_are_never_carded(self):
+        noli = self.make_book("RIZ 1", "Noli Me Tangere", "Jose Rizal")
+        edition = self.make_book("RIZ 2", "  noli me  tangere ", "JOSE Rizal")
+        neighbour = self.make_book("RIZ 3", "El Filibusterismo", "Jose Rizal")
+        BookRecommendation.objects.create(book=noli, recommended=neighbour, rank=1, score=0.9)
+        events = self.run_turn([
+            [call("find_similar_books", {"title": "Noli Me Tangere"}, "c1")],
+            [call("show_books", {"books": [{"id": noli.pk, "reason": "the book itself"},
+                                           {"id": edition.pk, "reason": "same work"},
+                                           {"id": neighbour.pk, "reason": "similar"}]}, "c2")],
+            [("text", "Try this one.")],
+        ])
+        cards = self.data(events, "books")
+        self.assertEqual([c["id"] for c in cards], [neighbour.pk])
+
+    def test_other_tools_still_card_a_book_when_no_similar_lookup_happened(self):
+        book = self.make_book("610.1 A", "Nursing Basics", "Smith")
+        events = self.run_turn([
+            [call("search_books", {"query": "Nursing", "include_theses": False}, "c1")],
+            [call("show_books", {"books": [{"id": book.pk, "reason": "r"}]}, "c2")],
+            [("text", "Here.")],
+        ])
+        self.assertEqual([c["id"] for c in self.data(events, "books")], [book.pk])
 
 
 class FollowUpTests(AgentCase):

@@ -130,6 +130,19 @@ class SchemaTests(TestCase):
                 self.skipTest("API roles exist in this cluster")
             cursor.execute(migration.REVOKE_API_ROLES)
 
+    def test_search_and_table_migrations_set_a_lock_timeout_going_forwards_and_back(self):
+        from django.core.management import call_command
+        from io import StringIO
+
+        for name in ("0019", "0020"):
+            for backwards in (False, True):
+                with self.subTest(migration=name, backwards=backwards):
+                    out = StringIO()
+                    call_command("sqlmigrate", "library", name, backwards=backwards, stdout=out)
+                    statements = [line for line in out.getvalue().splitlines()
+                                  if line.strip() and not line.startswith("--") and line not in ("BEGIN;", "COMMIT;")]
+                    self.assertEqual(statements[0], "SET LOCAL lock_timeout = '5s';")
+
     def test_extension_migration_reverse_is_noop(self):
         module = importlib.import_module("library.migrations.0018_libby_extensions")
         ops = module.Migration.operations

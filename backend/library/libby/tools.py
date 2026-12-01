@@ -6,18 +6,16 @@ inside the data has been replaced, so retrieved text can never close its own tag
 """
 import json
 import time
-import unicodedata
 from dataclasses import dataclass, field
-from datetime import date
 
 from django.db.models import F, Q
 from django.utils import timezone
 
-from library.copies import title_status
 from library.models import BorrowRecords, LoanFine, StatusChoices
 from library.user_analytics import OPEN_STATUSES, library_timezone
 
 from . import books as book_search
+from .text import clean_text
 from . import grounding, llm, policies
 
 TOOL_NAMES = ("search_policies", "search_books", "find_similar_books", "get_book_status", "get_my_loans",
@@ -76,6 +74,7 @@ class TurnState:
     candidate_ids: set = field(default_factory=set)
     sections: dict = field(default_factory=dict)
     shown: list = field(default_factory=list)
+    excluded_ids: set = field(default_factory=set)  # never carded this turn (the title a similar-books search was about)
     embed_tokens: int = 0
     records: list = field(default_factory=list)
 
@@ -84,12 +83,6 @@ def wrap_rows(tag, data):
     """JSON in a delimiter tag; every < and > in the data is replaced so it cannot close or fake a tag."""
     body = json.dumps(data, ensure_ascii=False, default=str).replace("<", "‹").replace(">", "›")
     return f"<{tag}>{body}</{tag}>"
-
-
-def _clean_string(value):
-    """Control characters and lone surrogates out (either would make the DB driver fail the turn);
-    line breaks become spaces."""
-    return "".join(" " if c in "\t\n\r" else c for c in value if unicodedata.category(c) not in ("Cc", "Cs"))
 
 
 def _validate(name, raw):
@@ -109,7 +102,7 @@ def _validate(name, raw):
         if kind == "string":
             if not isinstance(value, str) or len(value) > spec.get("maxLength", MAX_TEXT_ARG):
                 return None
-            value = _clean_string(value)
+            value = clean_text(value, newlines="space")
             if not value.strip():
                 return None
         elif kind == "boolean":
@@ -195,7 +188,10 @@ class Toolbox:
 
 
 def build_tools(profile, role, today, deadline=None, clock=time.monotonic):
-    """Tools for one turn, bound to ``profile``. Embedding calls get at most half the time left."""
+    """Tools for one turn, bound to ``profile``. Embedding calls get at most half the time left.
+
+    ``role`` is accepted for symmetry with the agent; the view's role allowlist is what gates access.
+    """
     state = TurnState()
 
     def embed_budget():
@@ -234,6 +230,8 @@ def build_tools(profile, role, today, deadline=None, clock=time.monotonic):
         ids = [r["id"] for r in result["candidates"]]
         if result["matched"]:
             ids.append(result["matched"]["id"])
+            # The book the student named, and its other records, are not "similar to" themselves.
+            state.excluded_ids |= book_search.same_work_ids(result["matched"]["id"])
         add_books(ids)
         return wrap_rows("catalog_rows", result), args, {"ids": ids}
 
@@ -248,7 +246,7 @@ def build_tools(profile, role, today, deadline=None, clock=time.monotonic):
         return wrap_rows("my_loans", data), {}, {"loans": len(data["loans"]), "fines": len(data["fines"])}
 
     def show_books(args):
-        state.shown = grounding.clean_show_books(args["books"], state.candidate_ids)
+        state.shown = grounding.clean_show_books(args["books"], state.candidate_ids - state.excluded_ids)
         ids = [b["id"] for b in state.shown]
         return json.dumps({"shown": ids}), {"books": ids}, {"shown": ids}
 

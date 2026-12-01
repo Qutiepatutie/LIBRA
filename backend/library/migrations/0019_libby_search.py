@@ -46,4 +46,7 @@ class Migration(migrations.Migration):
             "CREATE INDEX books_author_trgm ON books USING gin (author gin_trgm_ops)",
             reverse_sql="DROP INDEX IF EXISTS books_author_trgm",
         ),
+        # Going backwards the operations run in reverse order: this one comes first, so the reverse also
+        # fails fast instead of queueing behind another session's lock on the table.
+        migrations.RunSQL(migrations.RunSQL.noop, reverse_sql="SET LOCAL lock_timeout = '5s'"),
     ]

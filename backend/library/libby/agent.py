@@ -7,7 +7,6 @@ record's status is final before that event is yielded.
 import logging
 import time
 from dataclasses import dataclass, field
-from datetime import date
 from pathlib import Path
 
 from library.user_analytics import library_today

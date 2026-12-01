@@ -98,6 +98,30 @@ contents needs only `ingest_policies`.
   pooler on port 6543: the one-stream-per-user lock is a session advisory lock, which the transaction pooler
   cannot hold. With `LIBBY_ENABLED=true` and `DB_PORT=6543`, `manage.py check` prints warning `libby.W001`.
 
+## Limits the frontend repeats
+
+The panel hard-codes the request limits in `frontend/src/components/libby/libby.util.js`: 500 characters per message
+(`MAX_CHARS`), 10 history items (`HISTORY_TURNS`) and 2,000 characters per history item (`HISTORY_TEXT_MAX`).
+The server reads `LIBBY_MAX_INPUT_CHARS` and `LIBBY_HISTORY_TURNS` from the environment, so changing either one means
+changing the matching frontend constant and rebuilding the frontend. If they drift, a message the panel allows is
+rejected with 400 `message_too_long` (server lower) or the server accepts less history than the panel sends.
+The 2,000-character history limit is fixed in the server (`views.MAX_HISTORY_TEXT`) as well as the panel.
+
+## Accepted limitations
+
+These were reviewed and left as they are:
+
+- Security check `libby.E004` (default `SECRET_KEY`) is skipped when `DEBUG=true`, so a development server never
+  trips it; production must run with `DEBUG=false` and a real `SECRET_KEY`.
+- A citation look-alike the server cannot validate (for example a bracket longer than 200 characters) is shown as plain
+  text, not as a citation chip.
+- Book titles written in the model's own prose are controlled by the system prompt only. Cards always come from the
+  database, but the server does not parse prose for titles (spec 5.4); `libby_eval books` is the check.
+- A worker killed in the middle of a stream (a deploy or restart; `graceful_timeout` is 30 s, a turn can take longer)
+  leaves no log row for that message, although its daily-cap unit is spent.
+- After the daily cap, only the first rejected message of a Manila day is logged (`rate_limited`); later ones get the
+  same 429 without a row, so one account cannot fill the table.
+
 ## Tests
 
 From `backend`, with the throwaway test database running (never the live one). The Libby test package refuses to

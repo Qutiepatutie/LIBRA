@@ -15,7 +15,7 @@ from django.test import SimpleTestCase, TestCase
 
 from library.libby import config
 from library.libby.books import embed_text
-from library.libby.llm import EmbedResult, LLMError
+from library.libby.llm import LLMError
 from library.libby.policies import ingest_policies
 from library.libby.testing import FakeEmbedder, ScriptedModel, fake_embed
 from library.libby.tests.test_books import BookFixtures

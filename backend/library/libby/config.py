@@ -48,17 +48,22 @@ class LibbyConfig:
     timeout_seconds: float
 
 
+def _parse(raw, cast, maximum=None):
+    """The positive, finite number in ``raw`` (at most ``maximum``), or None."""
+    try:
+        value = cast(raw.strip())
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value > 0 and (maximum is None or value <= maximum) else None
+
+
 def _number(name, default, cast, maximum=None):
-    """Env number; unset/empty gives the default, invalid, non-positive, non-finite or above `maximum` warns and gives the default."""
+    """Env number; unset or empty gives the default, an invalid one warns and gives the default."""
     raw = os.environ.get(name)
     if raw is None or not raw.strip():
         return default
-    try:
-        value = cast(raw.strip())
-        valid = math.isfinite(value) and value > 0 and (maximum is None or value <= maximum)
-    except (TypeError, ValueError):
-        valid = False
-    if not valid:
+    value = _parse(raw, cast, maximum)
+    if value is None:
         logger.warning("Invalid %s %r; using %s", name, raw, default)
         return default
     return value
@@ -79,11 +84,7 @@ def get_config():
 
 
 def _valid(raw, cast, maximum=None):
-    try:
-        value = cast(raw.strip())
-        return math.isfinite(value) and value > 0 and (maximum is None or value <= maximum)
-    except (TypeError, ValueError):
-        return False
+    return _parse(raw, cast, maximum) is not None
 
 
 def invalid_numeric_vars():

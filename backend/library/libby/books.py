@@ -199,6 +199,18 @@ def match_title(title):
     return None
 
 
+def same_work_ids(book_id):
+    """Ids of every non-archived record with the same title and author (case and spacing ignored), the book included."""
+    book = Books.objects.get(pk=book_id)
+    ids = _ids(
+        "SELECT id FROM books WHERE is_archived = false "
+        "AND lower(regexp_replace(btrim(title), '[[:space:]]+', ' ', 'g')) = %s "
+        "AND lower(regexp_replace(btrim(author), '[[:space:]]+', ' ', 'g')) = %s",
+        [_norm(book.title), _norm(book.author)],
+    )
+    return set(ids) | {book_id}
+
+
 def find_similar_books(title):
     """Titles similar to the one named: TF-IDF neighbours fused with stored-embedding neighbours."""
     book = match_title(title)

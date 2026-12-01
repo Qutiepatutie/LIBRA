@@ -8,7 +8,6 @@ import json
 import logging
 import threading
 import time
-import unicodedata
 
 from django.core.exceptions import SuspiciousOperation
 from django.db import connection
@@ -21,6 +20,7 @@ from accounts.models import RoleChoices, UserProfile
 from library.user_analytics import library_today
 
 from . import agent, config
+from .text import clean_text
 from .logging import refund, try_consume, write_log, write_rate_limited
 
 logger = logging.getLogger(__name__)
@@ -58,15 +58,6 @@ def _log_misconfig_once(ids):
         logger.error("libby misconfigured: %s", ", ".join(sorted(key)))
 
 
-def _clean_text(text):
-    """Drop control characters (except tab and newlines) and lone surrogates.
-
-    Postgres rejects NUL and the driver cannot encode surrogates, so left in, either would stop the
-    message being logged (SC5) or turn a 429 into a 500.
-    """
-    return "".join(c for c in text if c in "\t\n\r" or unicodedata.category(c) not in ("Cc", "Cs"))
-
-
 def _parse_history(raw, limit):
     """Plain {"role", "text"} items, or None when the history is malformed."""
     if raw is None:
@@ -78,7 +69,7 @@ def _parse_history(raw, limit):
         if not isinstance(item, dict) or item.get("role") not in ("user", "assistant") \
                 or not isinstance(item.get("text"), str):
             return None
-        items.append({"role": item["role"], "text": _clean_text(item["text"])[:MAX_HISTORY_TEXT]})
+        items.append({"role": item["role"], "text": clean_text(item["text"])[:MAX_HISTORY_TEXT]})
     return items[-limit:] if limit > 0 else []
 
 
@@ -211,7 +202,7 @@ def libby_chat(request):
     message = payload.get("message")
     if not isinstance(message, str):
         return _reject("bad_request", 400)
-    message = _clean_text(message).strip().strip("\ufeff").strip()  # JS trim() also removes U+FEFF; Python strip() does not
+    message = clean_text(message).strip().strip("\ufeff").strip()  # JS trim() also removes U+FEFF; Python strip() does not
     if not message:
         return _reject("bad_request", 400)
     if len(message) > cfg.max_input_chars:

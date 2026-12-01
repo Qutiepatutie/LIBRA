@@ -4,11 +4,12 @@ CitationFilter removes citation markers for policy sections that were not retrie
 clean_show_books / build_cards turn the model's book picks into cards built only from database rows.
 """
 import re
-import unicodedata
 from urllib.parse import urlsplit
 
 from library.copies import HIDDEN, title_status
 from library.models import Books
+
+from .text import clean_text
 
 MAX_CARDS = 5
 MAX_REASON = 120
@@ -160,8 +161,7 @@ def citation_items(cited, sections):
 def clean_reason(value):
     if value is None:
         return ""
-    text = "".join(c for c in str(value) if unicodedata.category(c) not in ("Cc", "Cf") or c in "\t\n\r ")
-    return " ".join(text.split())[:MAX_REASON]
+    return " ".join(clean_text(str(value), newlines="space", drop_format=True).split())[:MAX_REASON]
 
 
 def clean_show_books(items, candidate_ids):

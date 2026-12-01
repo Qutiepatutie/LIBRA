@@ -91,4 +91,7 @@ class Migration(migrations.Migration):
         ),
         migrations.RunSQL(ENABLE_RLS, reverse_sql=DISABLE_RLS),
         migrations.RunSQL(REVOKE_API_ROLES, reverse_sql=migrations.RunSQL.noop),
+        # Going backwards the operations run in reverse order: this one comes first, so the reverse also
+        # fails fast instead of queueing behind another session's lock on the table.
+        migrations.RunSQL(migrations.RunSQL.noop, reverse_sql="SET LOCAL lock_timeout = '5s'"),
     ]

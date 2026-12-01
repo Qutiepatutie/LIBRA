@@ -13,6 +13,7 @@ from library.models import LibbyMessageLog, LibbyStatus
 from library.user_analytics import day_start
 
 from . import config
+from .text import clean_text
 
 _CONSUME_SQL = (
     "INSERT INTO libby_daily_usage (user_id, day, count) VALUES (%s, %s, 1) "
@@ -103,7 +104,7 @@ def write_log(profile, *, question, record, latency_ms):
     return LibbyMessageLog.objects.create(
         user=profile,
         question=question,
-        answer=getattr(record, "answer", "") or "",
+        answer=clean_text(getattr(record, "answer", "") or ""),
         tools=tools,
         status=status if isinstance(status, str) and status in _STATUSES else LibbyStatus.ERROR,
         embed_tokens=_count(getattr(record, "embed_tokens", 0)),
