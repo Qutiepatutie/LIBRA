@@ -29,6 +29,7 @@ async function sendText(result, text) {
 
 beforeEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
   sessionStorage.setItem("id_number", "A");
   streamLibbyChat.mockReset();
 });
@@ -208,7 +209,8 @@ describe("useLibbyChat", () => {
     expect(stored().messages.every((m) => ["done", "refused"].includes(m.status))).toBe(true);
     first.unmount();
     const second = renderHook(() => useLibbyChat());
-    expect(second.result.current.messages.map((m) => m.text)).toEqual(["q1", "answer", "q2"]);
+    // q2 was never answered (409), so it is not restored
+    expect(second.result.current.messages.map((m) => m.text)).toEqual(["q1", "answer"]);
   });
 
   it("newChat clears messages", async () => {
@@ -309,6 +311,105 @@ describe("useLibbyChat", () => {
     });
     expect(result.current.phase).toBe("idle");
     expect(result.current.messages).toEqual([]);
+  });
+
+  describe("F3 follow-up", () => {
+    // A stream the test finishes by hand.
+    function openStream() {
+      const handle = {};
+      streamLibbyChat.mockImplementationOnce(
+        ({ onEvent }) =>
+          new Promise((resolve) => {
+            handle.emit = onEvent;
+            handle.finish = () => resolve({ ok: true });
+          })
+      );
+      return handle;
+    }
+    const libbyKeys = () => Object.keys(sessionStorage).filter((k) => k.startsWith("libby:"));
+    const failWith = (status, code) => streamLibbyChat.mockResolvedValueOnce({ ok: false, status, code });
+
+    it("no write-back after logout (late stream events)", async () => {
+      const stream = openStream();
+      const { result } = renderHook(() => useLibbyChat());
+      let p;
+      act(() => {
+        p = result.current.send("hi");
+      });
+      vi.stubGlobal("location", { href: "" });
+      logout();
+      vi.unstubAllGlobals();
+      expect(libbyKeys()).toEqual([]);
+      await act(async () => {
+        stream.emit("delta", { text: "late" });
+        stream.emit("done", {});
+        stream.finish();
+        await p;
+      });
+      expect(libbyKeys()).toEqual([]);
+    });
+
+    it("no write-back after logout (newChat)", async () => {
+      ok();
+      const { result } = renderHook(() => useLibbyChat());
+      await sendText(result, "hi");
+      vi.stubGlobal("location", { href: "" });
+      logout();
+      vi.unstubAllGlobals();
+      act(() => result.current.newChat());
+      expect(libbyKeys()).toEqual([]);
+    });
+
+    it("never writes to localStorage", async () => {
+      localStorage.clear();
+      const spy = vi.spyOn(Storage.prototype, "setItem");
+      ok();
+      const { result } = renderHook(() => useLibbyChat());
+      await sendText(result, "hi");
+      failWith(503, "disabled");
+      await sendText(result, "again");
+      act(() => result.current.newChat());
+      expect(spy).toHaveBeenCalled();
+      expect(spy.mock.contexts.every((ctx) => ctx !== localStorage)).toBe(true);
+      expect(localStorage.length).toBe(0);
+      spy.mockRestore();
+    });
+
+    it.each([
+      ["error event", () => script([["error", { code: "timeout" }]])],
+      ["429", () => failWith(429, "libby_resting")],
+      ["409", () => failWith(409, "busy")],
+      ["400", () => failWith(400, "bad_request")],
+      ["413", () => failWith(413, "too_large")],
+      ["403", () => failWith(403, "forbidden")],
+      ["503", () => failWith(503, "disabled")],
+    ])("failed turn (%s) is marked pending and kept out of later history", async (_name, fail) => {
+      const { result } = renderHook(() => useLibbyChat());
+      fail();
+      await sendText(result, "unanswered");
+      expect(result.current.messages.find((m) => m.text === "unanswered").status).toBe("pending");
+      if (result.current.phase === "resting") return; // cannot send until tomorrow
+      ok("fine");
+      await sendText(result, "next");
+      expect(lastCall().message).toBe("next");
+      expect(lastCall().history).toEqual([]);
+    });
+
+    it("retry resends the pending message once and marks it answered", async () => {
+      const { result } = renderHook(() => useLibbyChat());
+      script([["error", { code: "timeout" }]]);
+      await sendText(result, "hello");
+      expect(result.current.messages[0].status).toBe("pending");
+      ok("fine");
+      await act(async () => {
+        await result.current.retry();
+      });
+      expect(result.current.messages.filter((m) => m.role === "user")).toHaveLength(1);
+      expect(result.current.messages[0].status).toBe("done");
+      ok("next");
+      await sendText(result, "again");
+      expect(lastCall().history.map((h) => h.text)).toEqual(["hello", "fine"]);
+    });
   });
 
   it("aborts on unmount", async () => {

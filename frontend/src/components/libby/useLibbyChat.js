@@ -110,7 +110,8 @@ export function useLibbyChat() {
 
     // Persist (never for a user without an id_number).
     useEffect(() => {
-        if (!initial.owner) return;
+        // Skip if logged out or another user signed in since mount (SEC-34).
+        if (!initial.owner || readOwner() !== initial.owner) return;
         try {
             sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
                 owner: initial.owner,
@@ -140,7 +141,7 @@ export function useLibbyChat() {
         abortRef.current = null;
     }, []);
 
-    const runTurn = useCallback(async (text, history, assistantId) => {
+    const runTurn = useCallback(async (text, history, assistantId, userId) => {
         const ctrl = new AbortController();
         abortRef.current = ctrl;
         changePhase("thinking");
@@ -148,6 +149,8 @@ export function useLibbyChat() {
         const mine = () => abortRef.current === ctrl;
         const patch = (fields) => updateMessages(ms =>
             ms.map(m => m.id === assistantId ? { ...m, ...fields } : m));
+        const markAnswered = () => updateMessages(ms =>
+            ms.map(m => m.id === userId ? { ...m, status: "done" } : m));
         const dropPlaceholder = () => updateMessages(ms => ms.filter(m => m.id !== assistantId));
         let terminal = false;
 
@@ -169,12 +172,14 @@ export function useLibbyChat() {
                 case "done":
                     terminal = true;
                     patch({ status: "done" });
+                    markAnswered();
                     changePhase("idle");
                     break;
                 case "error":
                     terminal = true;
                     if (data?.code === "refused") {
                         patch({ status: "refused", text: COPY.refused, books: [], citations: [] });
+                        markAnswered();
                         changePhase("idle");
                     } else {
                         dropPlaceholder();
@@ -221,12 +226,12 @@ export function useLibbyChat() {
         }
     }, [changePhase, changeResting, updateMessages]);
 
-    const startTurn = useCallback((text, historySource) => {
+    const startTurn = useCallback((text, historySource, userId) => {
         const assistantId = newId();
         updateMessages(ms => [...ms, {
             id: assistantId, role: "assistant", text: "", books: [], citations: [], status: "streaming",
         }]);
-        return runTurn(text, toHistory(historySource), assistantId);
+        return runTurn(text, toHistory(historySource), assistantId, userId);
     }, [runTurn, updateMessages]);
 
     const send = useCallback((text) => {
@@ -235,10 +240,12 @@ export function useLibbyChat() {
         if (phaseRef.current !== "idle" && phaseRef.current !== "error") return Promise.resolve();
 
         const before = messagesRef.current;
+        // "pending" until the turn is answered, so a failed question never becomes history.
+        const userId = newId();
         updateMessages(ms => [...ms, {
-            id: newId(), role: "user", text: trimmed, books: [], citations: [], status: "done",
+            id: userId, role: "user", text: trimmed, books: [], citations: [], status: "pending",
         }]);
-        return startTurn(trimmed, before);
+        return startTurn(trimmed, before, userId);
     }, [startTurn, updateMessages]);
 
     const retry = useCallback(() => {
@@ -246,7 +253,7 @@ export function useLibbyChat() {
         const current = messagesRef.current;
         const last = current.at(-1);
         if (!last || last.role !== "user") return Promise.resolve();
-        return startTurn(last.text, current.slice(0, -1));
+        return startTurn(last.text, current.slice(0, -1), last.id);
     }, [startTurn]);
 
     const newChat = useCallback(() => {
