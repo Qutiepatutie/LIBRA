@@ -13,6 +13,7 @@ vi.mock("../../api/libby.js", () => ({ libbyEnabled: vi.fn(), streamLibbyChat: v
 
 import { libbyEnabled, streamLibbyChat } from "../../api/libby.js";
 import MainLayout from "../MainLayout.jsx";
+import { readFileSync } from "node:fs";
 
 function renderLayout() {
   return render(
@@ -57,6 +58,13 @@ describe("MainLayout Libby launcher", () => {
     expect(launcher()).toBeInTheDocument();
   });
 
+  it("missing role key sees no launcher", () => {
+    sessionStorage.removeItem("role");
+    localStorage.removeItem("role");
+    renderLayout();
+    expect(launcher()).toBeNull();
+  });
+
   it("flag off hides the launcher", () => {
     libbyEnabled.mockReturnValue(false);
     sessionStorage.setItem("role", "student");
@@ -89,7 +97,8 @@ describe("MainLayout Libby launcher", () => {
 
     await userEvent.click(screen.getByText("go b"));
     expect(screen.getByText("page b")).toBeInTheDocument();
-    if (!screen.queryByRole("region", { name: "Libby" })) await userEvent.click(launcher());
+    // the panel itself stays open across the route change
+    expect(screen.getByRole("region", { name: "Libby" })).toBeInTheDocument();
     expect(screen.getByText("Hello there")).toBeInTheDocument();
     expect(screen.getByText("hi libby")).toBeInTheDocument();
   });
@@ -117,5 +126,30 @@ describe("MainLayout Libby launcher", () => {
       await userEvent.click(screen.getByRole("button", { name: "Send" }));
     });
     expect(launcher()).toBeNull();
+  });
+
+  it("open panel sits in a dock with a bounded height", async () => {
+    sessionStorage.setItem("role", "student");
+    renderLayout();
+    await userEvent.click(launcher());
+    const panel = screen.getByRole("region", { name: "Libby" });
+    expect(panel.parentElement.className).toMatch(/dock/);
+
+    // jsdom has no layout, so pin the CSS contract: the desktop dock has a bounded
+    // height, the panel fills it, and only the message list scrolls.
+    // The first occurrence of each selector is the desktop (non-media) rule.
+    const libbyCss = readFileSync(
+      "src/styles/components/libby.module.css",
+      "utf-8"
+    );
+    const rule = (sel) => {
+      const start = libbyCss.indexOf("." + sel + " {");
+      if (start === -1) return "";
+      return libbyCss.slice(libbyCss.indexOf("{", start) + 1, libbyCss.indexOf("}", start));
+    };
+    expect(rule("dock")).toMatch(/height:\s*min\(/);
+    expect(rule("panel")).toMatch(/height:\s*100%/);
+    expect(rule("list")).toMatch(/overflow-y:\s*auto/);
+    expect(rule("list")).toMatch(/min-height:\s*0/);
   });
 });
