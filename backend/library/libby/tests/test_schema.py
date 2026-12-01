@@ -11,6 +11,14 @@ from library.models import EMBED_DIM, Books, LibbyDailyUsage, LibbyMessageLog, L
 LIBBY_TABLES = ("policy_chunks", "libby_message_log", "libby_daily_usage")
 
 
+CREATE_API_ROLES = (
+    "DO $$ BEGIN "
+    "IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF; "
+    "IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF; "
+    "END $$"
+)
+
+
 def make_book(**extra):
     fields = dict(call_number="LB-1", title="Noli Me Tangere", author="Jose Rizal", publisher="P",
                   year_published="1887", pages="400")
@@ -92,6 +100,35 @@ class SchemaTests(TestCase):
                     self.assertEqual(cursor.fetchone()[0], 0)
                 finally:
                     cursor.execute("RESET ROLE")
+
+    def test_revoke_block_strips_api_role_grants(self):
+        migration = importlib.import_module("library.migrations.0020_libby_tables")
+        sequences = [f"{t}_id_seq" for t in LIBBY_TABLES]
+        with connection.cursor() as cursor:
+            cursor.execute(CREATE_API_ROLES)  # rolled back with the test transaction, like the grants
+            for table in LIBBY_TABLES:
+                cursor.execute(f"GRANT ALL ON {table} TO anon, authenticated")  # Supabase default privileges
+            for sequence in sequences:
+                cursor.execute(f"GRANT ALL ON SEQUENCE {sequence} TO anon, authenticated")
+            cursor.execute(migration.REVOKE_API_ROLES)  # the exact migration SQL
+            for role in ("anon", "authenticated"):
+                for table in LIBBY_TABLES:
+                    cursor.execute(
+                        "SELECT has_table_privilege(%s, %s, 'SELECT') OR has_table_privilege(%s, %s, 'INSERT')",
+                        [role, table, role, table],
+                    )
+                    self.assertIs(cursor.fetchone()[0], False, (role, table))
+                for sequence in sequences:
+                    cursor.execute("SELECT has_sequence_privilege(%s, %s, 'USAGE')", [role, sequence])
+                    self.assertIs(cursor.fetchone()[0], False, (role, sequence))
+
+    def test_revoke_block_noop_without_roles(self):
+        migration = importlib.import_module("library.migrations.0020_libby_tables")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")
+            if cursor.fetchone()[0]:
+                self.skipTest("API roles exist in this cluster")
+            cursor.execute(migration.REVOKE_API_ROLES)
 
     def test_extension_migration_reverse_is_noop(self):
         module = importlib.import_module("library.migrations.0018_libby_extensions")

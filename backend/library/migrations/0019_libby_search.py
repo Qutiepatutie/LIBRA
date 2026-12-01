@@ -3,12 +3,15 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+    """Note: the generated search_tsv column pins books.title and books.author. Postgres refuses
+    ALTER COLUMN ... TYPE on them (e.g. a max_length change) until search_tsv is dropped and re-added."""
 
     dependencies = [
         ('library', '0018_libby_extensions'),
     ]
 
     operations = [
+        migrations.RunSQL("SET LOCAL lock_timeout = '5s'", migrations.RunSQL.noop),
         migrations.AddField(
             model_name='books',
             name='embedding',

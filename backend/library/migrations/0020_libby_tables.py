@@ -16,6 +16,10 @@ BEGIN
     FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
             EXECUTE format('REVOKE ALL ON policy_chunks, libby_message_log, libby_daily_usage FROM %I', r);
+            EXECUTE format(
+                'REVOKE ALL ON SEQUENCE policy_chunks_id_seq, libby_message_log_id_seq, libby_daily_usage_id_seq FROM %I',
+                r
+            );
         END IF;
     END LOOP;
 END $$;
@@ -30,6 +34,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunSQL("SET LOCAL lock_timeout = '5s'", migrations.RunSQL.noop),
         migrations.CreateModel(
             name='LibbyMessageLog',
             fields=[
