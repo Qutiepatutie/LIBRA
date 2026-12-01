@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from .libby import views as libby_views
 
 urlpatterns =[
     path('addBook/', views.add_books, name='add_book'),
@@ -28,4 +29,5 @@ urlpatterns =[
     path('getUserAnalytics/', views.get_user_analytics, name='get_user_analytics'),
     path('getUserCurrentLoans/', views.get_user_current_loans, name='get_user_current_loans'),
     path('getUserBorrowingHistory/', views.get_user_borrowing_history, name='get_user_borrowing_history'),
+    path('libbyChat/', libby_views.libby_chat, name='libby_chat'),
 ]
