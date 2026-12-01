@@ -1,0 +1,45 @@
+import { useState } from "react"
+
+import styles from "../../styles/components/libby.module.css"
+import owl from "../../assets/pages/library/libby.svg"
+import { libbyEnabled } from "../../api/libby.js"
+import { getStorage } from "../../pages/auth/auth.util.js"
+import LibbyPanel from "./LibbyPanel.jsx"
+import { useLibbyChat } from "./useLibbyChat.js"
+
+const ALLOWED_ROLES = ["student", "faculty"];
+
+// Gate first so a disabled / wrong-role user never mounts the chat hook (SEC-35).
+export default function LibbyLauncher() {
+    if (!libbyEnabled()) return null;
+    if (!ALLOWED_ROLES.includes(getStorage().getItem("role"))) return null;
+
+    return <LibbyDock />;
+}
+
+function LibbyDock() {
+    // State lives here, above <Outlet />, so the chat survives page navigation.
+    const chat = useLibbyChat();
+    const [open, setOpen] = useState(false);
+
+    if (chat.hidden) return null;
+
+    return (
+        <>
+            {open && (
+                <div className={styles.dock}>
+                    <LibbyPanel chat={chat} onClose={() => setOpen(false)} />
+                </div>
+            )}
+            <button
+                type="button"
+                className={styles.launcher}
+                aria-label="Open Libby"
+                aria-expanded={open}
+                onClick={() => setOpen(o => !o)}
+            >
+                <img src={owl} alt="" />
+            </button>
+        </>
+    )
+}
