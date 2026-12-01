@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 
 vi.mock("../ShowBook.jsx", () => ({
   default: ({ currBook, onConfirmEdit, setShowBook, refreshBooks, allBorrowers }) => (
@@ -33,11 +34,18 @@ function Probe() {
   });
   return null;
 }
+function NavButton() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate("/elsewhere")}>navigate</button>;
+}
 function setup() {
   return render(
-    <BookModalProvider>
-      <Probe />
-    </BookModalProvider>
+    <MemoryRouter>
+      <BookModalProvider>
+        <Probe />
+        <NavButton />
+      </BookModalProvider>
+    </MemoryRouter>
   );
 }
 
@@ -156,5 +164,25 @@ describe("BookModalProvider", () => {
     });
     await userEvent.click(screen.getByText("refresh"));
     expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("raw setters (Library open path) still load borrowers", async () => {
+    setup();
+    await act(async () => {
+      api.setActiveBook(book(1));
+      api.setShowBook(true);
+    });
+    expect(getAllBorrowers).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("borrowers")).toHaveTextContent("1");
+  });
+
+  it("closes the modal on route change", async () => {
+    setup();
+    await act(async () => {
+      await api.openBook(book(1));
+    });
+    expect(screen.getByTestId("modal")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("navigate"));
+    expect(screen.queryByTestId("modal")).toBeNull();
   });
 });

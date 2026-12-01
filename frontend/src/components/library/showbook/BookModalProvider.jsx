@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 
 import { getBooks, getAllBorrowers } from "../../../api/books.js"
+import { useLocation } from "react-router-dom"
 import ShowBook from "./ShowBook.jsx"
 
 const BookModalContext = createContext(null);
@@ -11,6 +12,14 @@ export function BookModalProvider({ children }) {
     const [activeBook, setActiveBook] = useState(null);
     const [showBook, setShowBook] = useState(false);
     const [allBorrowers, setAllBorrowers] = useState([]);
+
+    // An open modal belongs to the page it was opened on: close it on navigation.
+    const { pathname } = useLocation();
+    const [modalPath, setModalPath] = useState(pathname);
+    if (modalPath !== pathname) {
+        setModalPath(pathname);
+        setShowBook(false);
+    }
 
     const activeBookRef = useRef(null);
     useEffect(() => {
@@ -38,6 +47,11 @@ export function BookModalProvider({ children }) {
         }
         return borrowersPromise.current;
     }, []);
+
+    // Whatever path opened the modal (openBook or the raw setters), borrowers must be loaded.
+    useEffect(() => {
+        if (showBook) loadBorrowers();
+    }, [showBook, loadBorrowers]);
 
     const openBook = useCallback(async (idOrBook) => {
         let book = idOrBook;
