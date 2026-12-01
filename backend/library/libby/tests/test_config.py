@@ -6,7 +6,7 @@ from django.core import checks
 from django.core.checks import run_checks
 from django.test import SimpleTestCase, override_settings
 
-from library.libby.config import get_config, libby_checks
+from library.libby.config import config_errors, get_config, libby_checks
 
 KEY = "sk-test-CANARY-KEY"
 ENABLED = {"LIBBY_ENABLED": "true", "OPENAI_API_KEY": KEY}
@@ -52,6 +52,15 @@ class ConfigTests(SimpleTestCase):
         with env(LIBBY_DAILY_LIMIT="abc"), self.assertLogs("library.libby.config", level=logging.WARNING):
             self.assertEqual(get_config().daily_limit, 30)
 
+    def test_non_positive_or_non_finite_fall_back(self):
+        cases = [("LIBBY_HISTORY_TURNS", "0", "history_turns", 10), ("LIBBY_DAILY_LIMIT", "-5", "daily_limit", 30),
+                 ("LIBBY_TIMEOUT_SECONDS", "nan", "timeout_seconds", 30.0),
+                 ("LIBBY_TIMEOUT_SECONDS", "inf", "timeout_seconds", 30.0),
+                 ("LIBBY_DAILY_LIMIT", "1.5", "daily_limit", 30)]
+        for name, raw, attr, default in cases:
+            with self.subTest(name=name, raw=raw), env(**{name: raw}), self.assertLogs("library.libby.config"):
+                self.assertEqual(getattr(get_config(), attr), default)
+
     def test_api_key_not_in_repr(self):
         with env(OPENAI_API_KEY=KEY):
             c = get_config()
@@ -59,7 +68,15 @@ class ConfigTests(SimpleTestCase):
             self.assertNotIn(KEY, repr(c))
 
 
-class CheckTests(SimpleTestCase):
+class QuietLogMixin:
+    def setUp(self):
+        logger = logging.getLogger("library.libby.config")
+        previous = logger.level
+        logger.setLevel(logging.CRITICAL)  # invalid-value warnings are expected here
+        self.addCleanup(logger.setLevel, previous)
+
+
+class CheckTests(QuietLogMixin, SimpleTestCase):
     def test_check_dim_mismatch(self):
         with env(**ENABLED, LIBBY_EMBED_DIM="3072"):
             self.assertIn("libby.E001", check_ids())
@@ -69,9 +86,12 @@ class CheckTests(SimpleTestCase):
             self.assertIn("libby.E002", check_ids())
 
     def test_check_bad_numbers(self):
-        with env(**ENABLED, LIBBY_DAILY_LIMIT="0", LIBBY_MAX_ROUNDS="x"), self.assertLogs("library.libby.config"):
+        with env(**ENABLED, LIBBY_DAILY_LIMIT="0", LIBBY_MAX_ROUNDS="x",
+                 LIBBY_HISTORY_TURNS="1.5", LIBBY_TIMEOUT_SECONDS="nan"), self.assertLogs("library.libby.config"):
             errors = [e for e in libby_checks(None) if e.id == "libby.E003"]
-        self.assertEqual(len(errors), 2)
+        self.assertEqual(len(errors), 4)
+        with env(**ENABLED, LIBBY_TIMEOUT_SECONDS="2.5"):
+            self.assertEqual(check_ids(), [])
 
     def test_check_default_secret_key_when_not_debug(self):
         with env(**ENABLED):
@@ -100,3 +120,23 @@ class CheckTests(SimpleTestCase):
     def test_check_registered(self):
         with env(**ENABLED, LIBBY_EMBED_DIM="3072"):
             self.assertIn("libby.E001", [m.id for m in run_checks()])
+
+
+class ConfigErrorsTests(QuietLogMixin, SimpleTestCase):
+    def test_config_errors_enabled_without_key(self):
+        with env(LIBBY_ENABLED="true"), override_settings(DEBUG=True):
+            self.assertEqual(config_errors(), ["libby.E002"])
+
+    def test_config_errors_empty_when_disabled(self):
+        with env(LIBBY_EMBED_DIM="3072", LIBBY_DAILY_LIMIT="0"), override_settings(DEBUG=False, SECRET_KEY="dev-secret"):
+            self.assertEqual(config_errors(), [])
+
+    def test_config_errors_empty_when_clean(self):
+        with env(**ENABLED), override_settings(DEBUG=False, SECRET_KEY="other"):
+            self.assertEqual(config_errors(), [])
+
+    def test_config_errors_matches_checks(self):
+        with env(**ENABLED, LIBBY_EMBED_DIM="3072", LIBBY_DAILY_LIMIT="0"), override_settings(DEBUG=False, SECRET_KEY="dev-secret"):
+            self.assertEqual(config_errors(), [e.id for e in libby_checks(None)])
+            self.assertEqual(sorted(set(config_errors())), ["libby.E001", "libby.E003", "libby.E004"])
+            self.assertNotIn(KEY, " ".join(config_errors()))

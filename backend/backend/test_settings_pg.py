@@ -6,6 +6,8 @@ Run from the backend directory (container libby-test-pg on 127.0.0.1:55433):
 """
 import os
 
+from django.core.exceptions import ImproperlyConfigured
+
 os.environ.setdefault("SUPABASE_URL", "http://127.0.0.1:9")
 os.environ.setdefault("SUPABASE_SERVICE_KEY", "test-only-dummy-key")
 
@@ -21,5 +23,11 @@ DATABASES['default'] = {
     'TEST': {'NAME': 'test_bookly_libby'},
 }
 
+# The test runner creates and drops a database on this host: local only.
+if DATABASES['default']['HOST'] not in ('127.0.0.1', 'localhost', '::1'):
+    raise ImproperlyConfigured("test_settings_pg only runs against a local Postgres (LIBBY_TEST_DB_HOST).")
+
 # Tests must never be able to reach the real API.
 os.environ.pop("OPENAI_API_KEY", None)
+for _name in [k for k in os.environ if k.startswith("LIBBY_") and not k.startswith("LIBBY_TEST_")]:
+    del os.environ[_name]  # a developer .env must not leak into tests

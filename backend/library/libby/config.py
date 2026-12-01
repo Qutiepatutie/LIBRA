@@ -42,14 +42,19 @@ class LibbyConfig:
 
 
 def _number(name, default, cast):
+    """Env number; unset/empty gives the default, invalid, non-positive or non-finite warns and gives the default."""
     raw = os.environ.get(name)
     if raw is None or not raw.strip():
         return default
     try:
-        return cast(raw.strip())
+        value = cast(raw.strip())
+        valid = math.isfinite(value) and value > 0
     except (TypeError, ValueError):
+        valid = False
+    if not valid:
         logger.warning("Invalid %s %r; using %s", name, raw, default)
         return default
+    return value
 
 
 def get_config():
@@ -66,48 +71,59 @@ def get_config():
     )
 
 
-def _positive_number(raw):
+def _valid(raw, cast):
     try:
-        value = float(raw)
+        value = cast(raw.strip())
+        return math.isfinite(value) and value > 0
     except (TypeError, ValueError):
         return False
-    return math.isfinite(value) and value > 0
 
 
-@register()
-def libby_checks(app_configs, **kwargs):
-    """Fail fast on a mis-set Libby deployment; silent while Libby is disabled."""
+def _problems():
+    """(id, message, hint) for each misconfiguration; empty while Libby is disabled. Cheap, no side effects."""
     config = get_config()
     if not config.enabled:
         return []
 
     from library.models import EMBED_DIM
 
-    errors = []
+    problems = []
     if config.embed_dim != EMBED_DIM:
-        errors.append(checks.Error(
+        problems.append((
+            "libby.E001",
             f"LIBBY_EMBED_DIM ({config.embed_dim}) does not match library.models.EMBED_DIM ({EMBED_DIM}).",
-            hint="Change LIBBY_EMBED_DIM, EMBED_DIM and the vector(n) columns together (with a migration).",
-            id="libby.E001",
+            "Change LIBBY_EMBED_DIM, EMBED_DIM and the vector(n) columns together (with a migration).",
         ))
     if not config.openai_api_key:
-        errors.append(checks.Error(
+        problems.append((
+            "libby.E002",
             "OPENAI_API_KEY is empty while LIBBY_ENABLED is true.",
-            hint="Set OPENAI_API_KEY on the server, or set LIBBY_ENABLED=false.",
-            id="libby.E002",
+            "Set OPENAI_API_KEY on the server, or set LIBBY_ENABLED=false.",
         ))
     for name in _NUMERIC_VARS:
         raw = os.environ.get(name)
-        if raw is not None and raw.strip() and not _positive_number(raw):
-            errors.append(checks.Error(
-                f"{name} must be a positive number (got {raw!r}).",
-                hint=f"Fix or unset {name}.",
-                id="libby.E003",
+        cast = float if name == _TIMEOUT[0] else int
+        if raw is not None and raw.strip() and not _valid(raw, cast):
+            problems.append((
+                "libby.E003",
+                f"{name} must be a positive {'number' if cast is float else 'integer'} (got {raw!r}).",
+                f"Fix or unset {name}.",
             ))
     if not settings.DEBUG and settings.SECRET_KEY == "dev-secret":
-        errors.append(checks.Error(
+        problems.append((
+            "libby.E004",
             "SECRET_KEY is the built-in default while DEBUG is false and Libby is enabled.",
-            hint="Set a strong SECRET_KEY in the environment.",
-            id="libby.E004",
+            "Set a strong SECRET_KEY in the environment.",
         ))
-    return errors
+    return problems
+
+
+def config_errors():
+    """Ids of the problems the system checks detect (never values); for the runtime guard, since checks skip gunicorn."""
+    return [problem_id for problem_id, _, _ in _problems()]
+
+
+@register()
+def libby_checks(app_configs, **kwargs):
+    """Fail fast on a mis-set Libby deployment; silent while Libby is disabled."""
+    return [checks.Error(msg, hint=hint, id=pid) for pid, msg, hint in _problems()]
