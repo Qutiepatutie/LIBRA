@@ -1,8 +1,8 @@
 """Copy availability, derived on every read; there is no stored "available" flag."""
-from django.db.models import Count, Exists, IntegerField, Max, OuterRef, Prefetch, Subquery
+from django.db.models import Count, DateField, Exists, IntegerField, Max, Min, OuterRef, Prefetch, Subquery
 from django.db.models.functions import Coalesce
 
-from .models import BookCopy, Books, BorrowRecords, ConditionChoices, StatusChoices
+from .models import BookCopy, Books, BorrowRecords, ConditionChoices, ItemType, StatusChoices
 from .user_analytics import OPEN_STATUSES
 
 
@@ -49,6 +49,8 @@ def catalog_books(books_qs):
 AVAILABLE = "available"
 ALL_OUT = "all_out"
 HIDDEN = "hidden"
+ROOM_USE = "room_use"
+ALL_REQUESTED = "all_requested"
 
 
 def title_availability(book_ids):
@@ -59,6 +61,46 @@ def title_availability(book_ids):
         has_free=Exists(available_copies().filter(book=OuterRef("pk"))),
     ).values_list("pk", "has_good", "has_free")
     return {pk: AVAILABLE if free else ALL_OUT if good_copy else HIDDEN for pk, good_copy, free in rows}
+
+
+def title_status(book_ids):
+    """Map every requested title id to a borrower-free status dict, in one query.
+
+    {"state", "available", "total", "earliest_due"}: state is AVAILABLE, ALL_OUT, ALL_REQUESTED,
+    ROOM_USE (theses never leave the room) or HIDDEN (unknown, archived, or no good copy).
+    earliest_due is an ISO date of the earliest open loan, None when no open loan has a due date.
+    Never selects user, accession or loan ids.
+    """
+    ids = list(book_ids)
+    open_loans = BorrowRecords.objects.filter(
+        copy__book=OuterRef("pk"), copy__is_archived=False, status__in=OPEN_STATUSES,
+    )
+    good = BookCopy.objects.filter(book=OuterRef("pk"), is_archived=False, condition=ConditionChoices.GOOD)
+    earliest = open_loans.order_by().values("copy__book").annotate(due=Min("due_date")).values("due")
+    rows = with_copy_counts(Books.objects.filter(pk__in=ids)).annotate(
+        has_good=Exists(good),
+        has_open=Exists(open_loans),
+        earliest_due=Subquery(earliest, output_field=DateField()),
+    ).values_list("pk", "is_archived", "item_type", "has_good", "has_open", "earliest_due",
+                  "available_copies", "total_copies")
+
+    result = {pk: {"state": HIDDEN, "available": 0, "total": 0, "earliest_due": None} for pk in ids}
+    for pk, archived, item_type, has_good, has_open, due, available, total in rows:
+        if archived or not has_good:
+            continue
+        if item_type == ItemType.THESIS:
+            state = ROOM_USE
+        elif available >= 1:
+            state = AVAILABLE
+        elif has_open:
+            state = ALL_OUT
+        else:
+            state = ALL_REQUESTED
+        result[pk] = {
+            "state": state, "available": available, "total": total,
+            "earliest_due": due.isoformat() if state == ALL_OUT and due else None,
+        }
+    return result
 
 
 def assign_copy(book):
