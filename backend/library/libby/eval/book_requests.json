@@ -1,0 +1,17 @@
+[
+  {"id": "B01", "request": "books about caring for sick patients"},
+  {"id": "B02", "request": "Rizal"},
+  {"id": "B03", "request": "something like Noli Me Tangere", "tool": "find_similar_books", "title": "Noli Me Tangere"},
+  {"id": "B04", "request": "research about nursing theses", "include_theses": true},
+  {"id": "B05", "request": "pharmacology reference for nursing students"},
+  {"id": "B06", "request": "books about grief and loss"},
+  {"id": "B07", "request": "history of the Philippines"},
+  {"id": "B08", "request": "basic anatomy and physiology"},
+  {"id": "B09", "request": "mga aklat tungkol sa pag-aalaga ng may sakit"},
+  {"id": "B10", "request": "librong tungkol kay Jose Rizal"},
+  {"id": "B11", "request": "may libro ba kayo about mental health?"},
+  {"id": "B12", "request": "business management textbook"},
+  {"id": "B13", "request": "something easy to read about leadership"},
+  {"id": "B14", "request": "research methods and statistics"},
+  {"id": "B15", "request": "nutrition and diet for patients"}
+]

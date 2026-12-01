@@ -21,6 +21,8 @@ _INTS = {
     "max_output_tokens": ("LIBBY_MAX_OUTPUT_TOKENS", 1200),
 }
 _TIMEOUT = ("LIBBY_TIMEOUT_SECONDS", 30.0)
+# A turn must end well inside gunicorn's worker timeout (90 s in gunicorn.conf.py).
+TIMEOUT_MAX_SECONDS = 60.0
 _NUMERIC_VARS = [name for name, _ in _INTS.values()] + [_TIMEOUT[0]]
 
 
@@ -41,14 +43,14 @@ class LibbyConfig:
     timeout_seconds: float
 
 
-def _number(name, default, cast):
-    """Env number; unset/empty gives the default, invalid, non-positive or non-finite warns and gives the default."""
+def _number(name, default, cast, maximum=None):
+    """Env number; unset/empty gives the default, invalid, non-positive, non-finite or above `maximum` warns and gives the default."""
     raw = os.environ.get(name)
     if raw is None or not raw.strip():
         return default
     try:
         value = cast(raw.strip())
-        valid = math.isfinite(value) and value > 0
+        valid = math.isfinite(value) and value > 0 and (maximum is None or value <= maximum)
     except (TypeError, ValueError):
         valid = False
     if not valid:
@@ -66,17 +68,29 @@ def get_config():
         chat_model=env("LIBBY_CHAT_MODEL", "gpt-6-luna").strip() or "gpt-6-luna",
         reasoning_effort=env("LIBBY_REASONING_EFFORT", "medium").strip() or "medium",
         embed_model=env("LIBBY_EMBED_MODEL", "text-embedding-3-small").strip() or "text-embedding-3-small",
-        timeout_seconds=_number(*_TIMEOUT, float),
+        timeout_seconds=_number(*_TIMEOUT, float, maximum=TIMEOUT_MAX_SECONDS),
         **values,
     )
 
 
-def _valid(raw, cast):
+def _valid(raw, cast, maximum=None):
     try:
         value = cast(raw.strip())
-        return math.isfinite(value) and value > 0
+        return math.isfinite(value) and value > 0 and (maximum is None or value <= maximum)
     except (TypeError, ValueError):
         return False
+
+
+def invalid_numeric_vars():
+    """Names of numeric LIBBY_* variables that are set, non-empty and invalid (whether or not Libby is enabled)."""
+    invalid = []
+    for name in _NUMERIC_VARS:
+        raw = os.environ.get(name)
+        cast = float if name == _TIMEOUT[0] else int
+        maximum = TIMEOUT_MAX_SECONDS if name == _TIMEOUT[0] else None
+        if raw is not None and raw.strip() and not _valid(raw, cast, maximum):
+            invalid.append(name)
+    return invalid
 
 
 def _problems():
@@ -100,15 +114,14 @@ def _problems():
             "OPENAI_API_KEY is empty while LIBBY_ENABLED is true.",
             "Set OPENAI_API_KEY on the server, or set LIBBY_ENABLED=false.",
         ))
-    for name in _NUMERIC_VARS:
-        raw = os.environ.get(name)
+    for name in invalid_numeric_vars():
         cast = float if name == _TIMEOUT[0] else int
-        if raw is not None and raw.strip() and not _valid(raw, cast):
-            problems.append((
-                "libby.E003",
-                f"{name} must be a positive {'number' if cast is float else 'integer'} (got {raw!r}).",
-                f"Fix or unset {name}.",
-            ))
+        problems.append((
+            "libby.E003",
+            f"{name} must be a positive {'number of at most ' + str(int(TIMEOUT_MAX_SECONDS)) if cast is float else 'integer'}"
+            f" (got {os.environ.get(name)!r}).",
+            f"Fix or unset {name}.",
+        ))
     if not settings.DEBUG and settings.SECRET_KEY == "dev-secret":
         problems.append((
             "libby.E004",
