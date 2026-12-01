@@ -41,15 +41,28 @@ when `DEBUG` is false (`libby.E004`).
 Run these in order, against Supabase only with the owner watching:
 
 1. `python manage.py migrate` (migration 0018 installs the `vector` and `pg_trgm` extensions in `public`).
-2. `python manage.py ingest_policies`
-3. `python manage.py embed_books`
-4. `python manage.py libby_smoke` (one chat call and one embedding call; prints model, tokens and dimensions).
-5. `python manage.py libby_eval policies` (must pass every answerable question; unanswerable ones print a
+   Migrations 0019 and 0020 set `lock_timeout = 5s`: if one fails with a lock timeout because the table is busy,
+   just run `migrate` again.
+2. Anon-key check (L-24): with the project's public anon key, `GET <project url>/rest/v1/libby_message_log`
+   (and `/rest/v1/policy_chunks`, `/rest/v1/libby_daily_usage`) must return no rows. Row-level security is on
+   with no policies, so the Data API sees nothing.
+3. `python manage.py ingest_policies`
+4. `python manage.py embed_books`
+5. `python manage.py libby_smoke` (one chat call and one embedding call; prints model, tokens and dimensions).
+6. `python manage.py libby_eval policies` (must pass every answerable question; unanswerable ones print a
    `REVIEW` line to read).
-6. `python manage.py libby_eval books --out books_eval.csv` (the team marks the `relevant` column).
+7. `python manage.py libby_eval books --out books_eval.csv`, then the team fills the `relevant` column
+   (`y` or `n`; leave a row blank to skip it) and you run `python manage.py libby_eval books --score books_eval.csv`.
+   It prints precision@5 per request and overall, plus the share of available titles among the retrieved top 5
+   (a proxy for the share of available titles shown: the cards the model actually picks need the live chat).
+   B03 goes through `find_similar_books` and B04 includes theses; each request in
+   `library/libby/eval/book_requests.json` can say so with `tool`, `title` and `include_theses`.
+8. End-to-end check on the deployed site (student test account, flag on): the first words of a reply appear within
+   about 3 seconds ("first words"), a book card opens the book modal, and Libby shows "resting" once the daily cap
+   is spent (or with `LIBBY_DAILY_LIMIT=1` on a staging environment).
 
-`libby_smoke` and `libby_eval` need `OPENAI_API_KEY`, refuse to run without it, and never print it. The test suite
-never runs them against the real API.
+`libby_smoke` and `libby_eval` (except `--score`) need `OPENAI_API_KEY`, refuse to run without it, and never print
+it. The test suite never runs them against the real API.
 
 ## Routine jobs
 
@@ -58,6 +71,9 @@ never runs them against the real API.
 - Weekly cron: `python manage.py purge_libby_logs --check` (fails if any log is older than retention plus 2 days,
   meaning the daily job is not running).
 - One person's data: `purge_libby_logs --user <profile pk>` or `--id-number <id>`.
+- The purge cron needs the database settings only: `OPENAI_API_KEY` is not needed, and Libby's configuration
+  checks do not block it. An invalid `LIBBY_LOG_RETENTION_DAYS` still stops it, so fix that variable rather than
+  working around it.
 
 ## Policy file
 
@@ -70,7 +86,7 @@ contents needs only `ingest_policies`.
 
 - Start command on Render: `gunicorn backend.wsgi -c gunicorn.conf.py` (the config also sets `wsgi_app`).
   Streaming needs the threaded worker (`gthread`).
-- Each Libby stream holds a database session for up to 30 seconds. Keep `WEB_CONCURRENCY x GUNICORN_THREADS`
+- Each Libby stream holds a database session for up to `LIBBY_TIMEOUT_SECONDS` (default 30, at most 60). Keep `WEB_CONCURRENCY x GUNICORN_THREADS`
   below the Supabase pool size (Dashboard, Database, Connection pooling), or normal pages will wait for sessions.
 - Libby needs a session-mode connection: direct, or Supavisor session mode on port 5432. Never the transaction
   pooler on port 6543: the one-stream-per-user lock is a session advisory lock, which the transaction pooler
@@ -78,7 +94,8 @@ contents needs only `ingest_policies`.
 
 ## Tests
 
-From `backend`, with the throwaway test database running (never the live one):
+From `backend`, with the throwaway test database running (never the live one). The Libby test package refuses to
+load under any other settings module, before a database is touched:
 
 ```
 python manage.py test library.libby --settings=backend.test_settings_pg

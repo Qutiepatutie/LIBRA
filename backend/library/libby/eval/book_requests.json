@@ -1,8 +1,8 @@
 [
   {"id": "B01", "request": "books about caring for sick patients"},
   {"id": "B02", "request": "Rizal"},
-  {"id": "B03", "request": "something like Noli Me Tangere"},
-  {"id": "B04", "request": "research about nursing theses"},
+  {"id": "B03", "request": "something like Noli Me Tangere", "tool": "find_similar_books", "title": "Noli Me Tangere"},
+  {"id": "B04", "request": "research about nursing theses", "include_theses": true},
   {"id": "B05", "request": "pharmacology reference for nursing students"},
   {"id": "B06", "request": "books about grief and loss"},
   {"id": "B07", "request": "history of the Philippines"},
