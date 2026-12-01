@@ -11,6 +11,7 @@ export const COPY = {
     resting: "Libby's resting for today. You can ask again tomorrow.",
     refused: "Libby can't help with that one.",
     busy: "Libby is still answering your last message.",
+    serverBusy: "Libby is busy right now. Try again in a moment.",
     gone: "This book is no longer available.",
 };
 

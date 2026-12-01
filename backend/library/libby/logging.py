@@ -5,10 +5,12 @@ agent, name or email, no model input, no output items. For get_my_loans only cou
 """
 import json
 import re
+from datetime import timedelta
 
 from django.db import connection
 
 from library.models import LibbyMessageLog, LibbyStatus
+from library.user_analytics import day_start
 
 from . import config
 
@@ -112,6 +114,15 @@ def write_log(profile, *, question, record, latency_ms):
     )
 
 
-def write_rate_limited(profile, *, question):
-    """A message turned away by the cap: logged, but with no answer, tools or tokens."""
+def write_rate_limited(profile, *, question, day=None):
+    """A message turned away by the cap: logged, but with no answer, tools or tokens.
+
+    With ``day`` (the Manila day), at most one such row is written per user per day: the cap is open to any
+    account, and one row per rejected request would let a single account fill the database.
+    """
+    if day is not None:
+        start, end = day_start(day), day_start(day + timedelta(days=1))
+        if LibbyMessageLog.objects.filter(user=profile, status=LibbyStatus.RATE_LIMITED,
+                                          created_at__gte=start, created_at__lt=end).exists():
+            return None
     return LibbyMessageLog.objects.create(user=profile, question=question, status=LibbyStatus.RATE_LIMITED)

@@ -19,10 +19,14 @@ _INTS = {
     "max_rounds": ("LIBBY_MAX_ROUNDS", 4),
     "log_retention_days": ("LIBBY_LOG_RETENTION_DAYS", 90),
     "max_output_tokens": ("LIBBY_MAX_OUTPUT_TOKENS", 1200),
+    "max_streams": ("LIBBY_MAX_STREAMS", 2),
 }
 _TIMEOUT = ("LIBBY_TIMEOUT_SECONDS", 30.0)
 # A turn must end well inside gunicorn's worker timeout (90 s in gunicorn.conf.py).
 TIMEOUT_MAX_SECONDS = 60.0
+# Upper bounds: a turn must end inside the worker timeout; stream slots stay below any plausible thread count.
+MAX_STREAMS_LIMIT = 32
+_MAXIMA = {"LIBBY_TIMEOUT_SECONDS": TIMEOUT_MAX_SECONDS, "LIBBY_MAX_STREAMS": MAX_STREAMS_LIMIT}
 _NUMERIC_VARS = [name for name, _ in _INTS.values()] + [_TIMEOUT[0]]
 
 
@@ -40,6 +44,7 @@ class LibbyConfig:
     max_rounds: int
     log_retention_days: int
     max_output_tokens: int
+    max_streams: int
     timeout_seconds: float
 
 
@@ -61,7 +66,7 @@ def _number(name, default, cast, maximum=None):
 
 def get_config():
     env = os.environ.get
-    values = {field_name: _number(name, default, int) for field_name, (name, default) in _INTS.items()}
+    values = {field_name: _number(name, default, int, maximum=_MAXIMA.get(name)) for field_name, (name, default) in _INTS.items()}
     return LibbyConfig(
         enabled=env("LIBBY_ENABLED", "").strip().lower() in ("true", "1", "yes"),
         openai_api_key=env("OPENAI_API_KEY", "").strip(),
@@ -87,7 +92,7 @@ def invalid_numeric_vars():
     for name in _NUMERIC_VARS:
         raw = os.environ.get(name)
         cast = float if name == _TIMEOUT[0] else int
-        maximum = TIMEOUT_MAX_SECONDS if name == _TIMEOUT[0] else None
+        maximum = _MAXIMA.get(name)
         if raw is not None and raw.strip() and not _valid(raw, cast, maximum):
             invalid.append(name)
     return invalid
@@ -115,11 +120,11 @@ def _problems():
             "Set OPENAI_API_KEY on the server, or set LIBBY_ENABLED=false.",
         ))
     for name in invalid_numeric_vars():
-        cast = float if name == _TIMEOUT[0] else int
+        kind = "number" if name == _TIMEOUT[0] else "integer"
+        limit = f" of at most {int(_MAXIMA[name])}" if name in _MAXIMA else ""
         problems.append((
             "libby.E003",
-            f"{name} must be a positive {'number of at most ' + str(int(TIMEOUT_MAX_SECONDS)) if cast is float else 'integer'}"
-            f" (got {os.environ.get(name)!r}).",
+            f"{name} must be a positive {kind}{limit} (got {os.environ.get(name)!r}).",
             f"Fix or unset {name}.",
         ))
     if not settings.DEBUG and settings.SECRET_KEY == "dev-secret":
@@ -139,4 +144,11 @@ def config_errors():
 @register()
 def libby_checks(app_configs, **kwargs):
     """Fail fast on a mis-set Libby deployment; silent while Libby is disabled."""
-    return [checks.Error(msg, hint=hint, id=pid) for pid, msg, hint in _problems()]
+    found = [checks.Error(msg, hint=hint, id=pid) for pid, msg, hint in _problems()]
+    if get_config().enabled and str(settings.DATABASES["default"].get("PORT") or "") == "6543":
+        found.append(checks.Warning(
+            "The database port is 6543, the Supabase transaction pooler, while Libby is enabled.",
+            hint="Libby's per-user lock needs a session-mode connection (direct or port 5432); see LIBBY.md.",
+            id="libby.W001",
+        ))
+    return found

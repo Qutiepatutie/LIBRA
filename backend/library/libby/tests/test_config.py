@@ -2,11 +2,12 @@ import logging
 import os
 from unittest import mock
 
+from django.conf import settings
 from django.core import checks
 from django.core.checks import run_checks
 from django.test import SimpleTestCase, override_settings
 
-from library.libby.config import config_errors, get_config, libby_checks
+from library.libby.config import config_errors, get_config, invalid_numeric_vars, libby_checks
 
 KEY = "sk-test-CANARY-KEY"
 ENABLED = {"LIBBY_ENABLED": "true", "OPENAI_API_KEY": KEY}
@@ -140,3 +141,43 @@ class ConfigErrorsTests(QuietLogMixin, SimpleTestCase):
             self.assertEqual(config_errors(), [e.id for e in libby_checks(None)])
             self.assertEqual(sorted(set(config_errors())), ["libby.E001", "libby.E003", "libby.E004"])
             self.assertNotIn(KEY, " ".join(config_errors()))
+
+
+class StreamSlotConfigTests(SimpleTestCase):
+    def test_max_streams_default_and_bounds(self):
+        with env():
+            self.assertEqual(get_config().max_streams, 2)
+        for raw, expected in (("1", 1), ("32", 32), ("8", 8)):
+            with self.subTest(raw=raw), env(LIBBY_MAX_STREAMS=raw):
+                self.assertEqual(get_config().max_streams, expected)
+                self.assertNotIn("LIBBY_MAX_STREAMS", invalid_numeric_vars())
+        for raw in ("0", "-1", "33", "x", "1.5"):
+            with self.subTest(raw=raw):
+                with env(LIBBY_MAX_STREAMS=raw), self.assertLogs("library.libby.config"):
+                    self.assertEqual(get_config().max_streams, 2)
+                with env(LIBBY_MAX_STREAMS=raw):
+                    self.assertIn("LIBBY_MAX_STREAMS", invalid_numeric_vars())
+
+    def test_bad_max_streams_is_a_system_error_when_enabled(self):
+        with env(**ENABLED, LIBBY_MAX_STREAMS="99"), self.assertLogs("library.libby.config"):
+            self.assertIn("libby.E003", config_errors())
+
+
+class PoolerWarningTests(SimpleTestCase):
+    def warnings(self):
+        return [m for m in libby_checks(None) if m.id == "libby.W001"]
+
+    def test_warns_on_the_transaction_pooler_port_when_enabled(self):
+        with env(**ENABLED), mock.patch.dict(settings.DATABASES["default"], {"PORT": "6543"}):
+            found = self.warnings()
+            self.assertEqual(len(found), 1)
+            self.assertIsInstance(found[0], checks.Warning)
+            self.assertIn("LIBBY.md", found[0].hint)
+            self.assertNotIn("libby.W001", config_errors())  # a warning never switches Libby off
+        for port, expected in (("5432", 0), ("", 0), (None, 0), (6543, 1)):
+            with self.subTest(port=port), env(**ENABLED), mock.patch.dict(settings.DATABASES["default"], {"PORT": port}):
+                self.assertEqual(len(self.warnings()), expected)
+
+    def test_silent_when_disabled(self):
+        with env(), mock.patch.dict(settings.DATABASES["default"], {"PORT": "6543"}):
+            self.assertEqual(self.warnings(), [])

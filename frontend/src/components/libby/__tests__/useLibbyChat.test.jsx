@@ -162,6 +162,21 @@ describe("useLibbyChat", () => {
     expect(result.current.messages.at(-1)).toMatchObject({ status: "busy", text: COPY.busy });
   });
 
+  it("409 server_busy shows its own note and changes nothing else", async () => {
+    streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 409, code: "server_busy" });
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hi");
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.hidden).toBe(false);
+    expect(COPY.serverBusy).toBe("Libby is busy right now. Try again in a moment.");
+    expect(result.current.messages.at(-1)).toMatchObject({ status: "serverBusy", text: COPY.serverBusy });
+    expect(result.current.messages.find((m) => m.text === "hi").status).toBe("pending");
+    // sending again is allowed straight away (no resting, no cap change)
+    ok("fine");
+    await sendText(result, "hi again");
+    expect(result.current.messages.at(-1)).toMatchObject({ status: "done", text: "fine" });
+  });
+
   it.each([403, 503])("%i hides", async (status) => {
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status, code: "x" });
     const { result } = renderHook(() => useLibbyChat());
@@ -379,6 +394,7 @@ describe("useLibbyChat", () => {
       ["error event", () => script([["error", { code: "timeout" }]])],
       ["429", () => failWith(429, "libby_resting")],
       ["409", () => failWith(409, "busy")],
+      ["409 server_busy", () => failWith(409, "server_busy")],
       ["400", () => failWith(400, "bad_request")],
       ["413", () => failWith(413, "too_large")],
       ["403", () => failWith(403, "forbidden")],

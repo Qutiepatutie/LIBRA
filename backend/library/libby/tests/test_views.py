@@ -39,9 +39,12 @@ def sse(response):
 
 def close(response):
     """response.close() as the server does, without the signal that would close the test's DB connection."""
+    # Closing a partly read stream closes the client's wrapper generator, which re-connects the signal
+    # handler mid-close; so the connection itself is shielded instead of only the handler.
     request_finished.disconnect(close_old_connections)
     try:
-        response.close()
+        with mock.patch("django.db.backends.base.base.BaseDatabaseWrapper.close"):
+            response.close()
     finally:
         request_finished.connect(close_old_connections)
 
@@ -270,7 +273,7 @@ class SanitisingTests(ViewCase, TestCase):
                     raw='{"message": "a' + BS + 'ud800b"}')
                 self.assertEqual((response.status_code, response.json()), (429, {"code": "libby_resting"}))
         rows = list(LibbyMessageLog.objects.order_by("id"))
-        self.assertEqual([(r.status, r.question) for r in rows], [("rate_limited", "ab")] * 2)
+        self.assertEqual([(r.status, r.question) for r in rows], [("rate_limited", "ab")])  # one per user per day
 
     def test_control_characters_stripped_but_newlines_kept(self):
         self.chat([say()], {"message": "line1" + chr(10) + "line" + chr(7) + "2" + chr(0x1b)})
@@ -292,6 +295,131 @@ class SanitisingTests(ViewCase, TestCase):
         sent = self.model.inputs[0]
         self.assertEqual(sent[1]["content"], "xy")
         self.assertEqual(sent[2]["content"], "z" * 2000)
+
+
+class AbuseLimitTests(ViewCase, TestCase):
+    def setUp(self):
+        super().setUp()
+        views._stream_slots.clear()
+        self.addCleanup(views._stream_slots.clear)
+        env = mock.patch.dict("os.environ", {"LIBBY_MAX_STREAMS": "1"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def second_client(self, email="second@example.com", role=RoleChoices.STUDENT):
+        user = self.make_user_role(role, email)
+        client = APIClient()
+        client.force_authenticate(user)
+        return client, user.profile
+
+    def test_one_rate_limited_row_per_user_per_manila_day(self):
+        LibbyDailyUsage.objects.create(user=self.profile, day=date(2026, 12, 1), count=30)
+        LibbyDailyUsage.objects.create(user=self.profile, day=date(2026, 12, 2), count=30)
+        day_one = datetime(2026, 12, 1, 5, 0, tzinfo=dt_timezone.utc)
+        with mock.patch("django.utils.timezone.now", return_value=day_one):
+            codes = [self.post().status_code for _ in range(4)]
+        self.assertEqual(codes, [429] * 4)
+        self.assertEqual(LibbyMessageLog.objects.filter(status="rate_limited").count(), 1)
+        day_two = datetime(2026, 12, 2, 5, 0, tzinfo=dt_timezone.utc)
+        with mock.patch("django.utils.timezone.now", return_value=day_two):
+            self.assertEqual([self.post().status_code for _ in range(2)], [429, 429])
+        self.assertEqual(LibbyMessageLog.objects.filter(status="rate_limited").count(), 2)
+
+    def test_rate_limited_row_is_per_user(self):
+        other_client, other = self.second_client()
+        for profile in (self.profile, other):
+            LibbyDailyUsage.objects.create(user=profile, day=date(2026, 12, 1), count=30)
+        with mock.patch("django.utils.timezone.now", return_value=datetime(2026, 12, 1, 5, 0, tzinfo=dt_timezone.utc)):
+            self.post()
+            self.post()
+            self.post(client=other_client)
+        self.assertEqual(sorted(LibbyMessageLog.objects.values_list("user_id", flat=True)),
+                         sorted([self.profile.pk, other.pk]))
+
+    def test_server_busy_when_every_slot_is_taken(self):
+        other_client, other = self.second_client()
+        with ScriptedModel([say("first"), say("second")]):
+            held = self.post()  # accepted, not yet consumed: holds the only slot
+            self.assertEqual(held.status_code, 200)
+            response = self.post(client=other_client)
+            self.assertEqual((response.status_code, response.json()), (409, {"code": "server_busy"}))
+            self.assertEqual(LibbyDailyUsage.objects.filter(user=other).count(), 0)
+            self.assertEqual(LibbyMessageLog.objects.filter(user=other).count(), 0)
+            sse(held)  # finishes and frees the slot
+            retry = self.post(client=other_client)
+            self.assertEqual(sse(retry)[-1], ("done", {}))
+
+    def test_server_busy_does_not_spend_the_cap(self):
+        other_client, _ = self.second_client()
+        with ScriptedModel([say("a"), say("b")]):
+            held = self.post(client=other_client)
+            response = self.post()
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(self.usage_count(), 0)
+            sse(held)
+            self.assertEqual(sse(self.post())[-1], ("done", {}))
+        self.assertEqual(self.usage_count(), 1)
+
+    def assert_slot_free(self):
+        with ScriptedModel([say("free")]):
+            response = self.post()
+            self.assertEqual(response.status_code, 200)
+            sse(response)
+
+    def test_slot_released_on_every_path(self):
+        def normal():
+            with ScriptedModel([say()]):
+                sse(self.post())
+
+        def model_error():
+            with ScriptedModel([[("error",)]]):
+                sse(self.post())
+
+        def disconnect():
+            with ScriptedModel([[("text", "a"), ("text", "b")]]):
+                response = self.post()
+                iterator = iter(response.streaming_content)
+                next(iterator)
+                next(iterator)
+                close(response)
+
+        def closed_before_iteration():
+            with ScriptedModel([say()]):
+                close(self.post())
+
+        def rate_limited():
+            LibbyDailyUsage.objects.update_or_create(user=self.profile, day=date(2026, 12, 1), defaults={"count": 30})
+            with mock.patch("django.utils.timezone.now", return_value=datetime(2026, 12, 1, 5, 0, tzinfo=dt_timezone.utc)):
+                self.assertEqual(self.post().status_code, 429)
+            LibbyDailyUsage.objects.all().delete()
+
+        def setup_failure():
+            self.client.raise_request_exception = False
+            with mock.patch.object(views, "_Turn", side_effect=RuntimeError("boom")):
+                with self.assertLogs("django.request", level="ERROR"):
+                    self.assertEqual(self.post().status_code, 500)
+
+        def bad_body():
+            self.assertEqual(self.post({"message": ""}).status_code, 400)
+
+        paths = {"normal": normal, "model error": model_error, "disconnect": disconnect,
+                 "closed before iteration": closed_before_iteration, "429": rate_limited,
+                 "setup failure": setup_failure, "400": bad_body}
+        for name, path in paths.items():
+            with self.subTest(path=name):
+                path()
+                self.assert_slot_free()
+
+    def test_slots_default_to_two(self):
+        with mock.patch.dict("os.environ", {"LIBBY_MAX_STREAMS": ""}), ScriptedModel([say()] * 3):
+            first = self.post()
+            other_client, _ = self.second_client()
+            second = self.post(client=other_client)
+            self.assertEqual((first.status_code, second.status_code), (200, 200))
+            third_client, _ = self.second_client("third@example.com", RoleChoices.FACULTY)
+            self.assertEqual(self.post(client=third_client).json(), {"code": "server_busy"})
+            sse(first)
+            sse(second)
 
 
 class CapTests(ViewCase, TestCase):

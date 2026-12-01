@@ -6,6 +6,7 @@ Error bodies are fixed codes and never echo input.
 """
 import json
 import logging
+import threading
 import time
 import unicodedata
 
@@ -30,6 +31,18 @@ MAX_HISTORY_TEXT = 2000
 LOCK_NAMESPACE = 7301  # high 32 bits of the per-user advisory lock key
 
 _last_logged_misconfig = None
+
+# Concurrent Libby streams per process: each holds a server thread and a DB connection for up to a minute.
+_stream_slots = {}
+_stream_slots_lock = threading.Lock()
+
+
+def _slots_for(size):
+    """The process-wide semaphore for this size (the size only changes if the env is edited mid-process)."""
+    with _stream_slots_lock:
+        if size not in _stream_slots:
+            _stream_slots[size] = threading.BoundedSemaphore(size)
+        return _stream_slots[size]
 
 
 def _reject(code, status):
@@ -109,8 +122,9 @@ class LibbyStreamingResponse(StreamingHttpResponse):
 class _Turn:
     """One accepted message: runs the agent, and cleans up exactly once however the stream ends."""
 
-    def __init__(self, profile, role, message, history, day):
+    def __init__(self, profile, role, message, history, day, slots):
         self.profile, self.role, self.message, self.history, self.day = profile, role, message, history, day
+        self.slots = slots
         self.record = agent.TurnRecord()
         self.started = time.monotonic()
         self.turn = None
@@ -135,6 +149,7 @@ class _Turn:
             ("refund", self._refund_if_unsent),
             ("write log", self._write_log),
             ("unlock", lambda: _unlock(self.profile.pk)),
+            ("release stream slot", self.slots.release),
         )
         for name, step in steps:
             try:
@@ -207,13 +222,20 @@ def libby_chat(request):
 
     if not _try_lock(profile.pk):
         return _reject("busy", 409)
+    slots = _slots_for(cfg.max_streams)
+    if not slots.acquire(blocking=False):  # every Libby stream slot of this process is in use
+        _unlock(profile.pk)
+        return _reject("server_busy", 409)
+    slot_held = True
     try:
         day = library_today()  # once per request: the same day is used to consume and to refund
         if not try_consume(profile, day, cfg.daily_limit):
-            write_rate_limited(profile, question=message)
+            write_rate_limited(profile, question=message, day=day)
+            slots.release()
+            slot_held = False
             _unlock(profile.pk)
             return _reject("libby_resting", 429)
-        turn = _Turn(profile, request.user.role, message, history, day)
+        turn = _Turn(profile, request.user.role, message, history, day, slots)
         response = LibbyStreamingResponse(turn.stream(), content_type="text/event-stream; charset=utf-8",
                                           cleanup=turn.cleanup)
         response["Cache-Control"] = "no-cache, no-store"
@@ -221,6 +243,8 @@ def libby_chat(request):
         return response
     except BaseException:
         # Anything between taking the lock and handing back the response must free it (the stream's
-        # cleanup owns the unlock only once the response exists).
+        # cleanup owns the unlock and the slot only once the response exists).
+        if slot_held:
+            slots.release()
         _unlock(profile.pk)
         raise

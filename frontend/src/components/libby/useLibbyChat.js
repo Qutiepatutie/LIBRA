@@ -210,7 +210,10 @@ export function useLibbyChat() {
             changeResting(nextManilaMidnight(Date.now()));
             changePhase("resting");
         } else if (status === 409) {
-            patch({ status: "busy", text: COPY.busy });
+            // "busy": this user's last message is still being answered; "server_busy": every Libby slot is
+            // taken. Neither spends a message, and the question stays pending so it can be sent again.
+            const serverBusy = code === "server_busy";
+            patch(serverBusy ? { status: "serverBusy", text: COPY.serverBusy } : { status: "busy", text: COPY.busy });
             changePhase("idle");
         } else if (status === 403 || status === 503) {
             dropPlaceholder();

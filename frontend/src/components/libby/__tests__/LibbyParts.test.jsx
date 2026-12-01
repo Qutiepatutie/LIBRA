@@ -65,6 +65,7 @@ describe("LibbyMessage", () => {
 
   it.each([
     ["busy", COPY.busy],
+    ["serverBusy", COPY.serverBusy],
     ["refused", COPY.refused],
     ["failed", COPY.error],
   ])("status %s shows its copy", (st, copy) => {

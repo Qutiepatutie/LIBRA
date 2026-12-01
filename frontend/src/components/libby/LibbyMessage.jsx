@@ -5,6 +5,7 @@ import { COPY } from "./libby.util.js"
 
 const STATUS_COPY = {
     busy: COPY.busy,
+    serverBusy: COPY.serverBusy,
     refused: COPY.refused,
     failed: COPY.error,
 };

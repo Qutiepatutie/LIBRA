@@ -22,6 +22,7 @@ Server side only. `OPENAI_API_KEY` must never reach the frontend. Defaults are i
 | `LIBBY_LOG_RETENTION_DAYS` | `90` | An invalid value stops the purge command. |
 | `LIBBY_MAX_OUTPUT_TOKENS` | `1200` | |
 | `LIBBY_TIMEOUT_SECONDS` | `30` | Total budget for one turn; at most 60 (gunicorn's worker timeout is 90). |
+| `LIBBY_MAX_STREAMS` | `2` | Libby chats streamed at once per server process (1 to 32); more get 409 `server_busy`. See "Capacity". |
 | `GUNICORN_THREADS` | `4` | See "Capacity". |
 | `WEB_CONCURRENCY` | `2` | Gunicorn workers. |
 | `OPENAI_LOG` | unset | Must stay unset: the SDK would log request and response bodies. |
@@ -88,9 +89,14 @@ contents needs only `ingest_policies`.
   Streaming needs the threaded worker (`gthread`).
 - Each Libby stream holds a database session for up to `LIBBY_TIMEOUT_SECONDS` (default 30, at most 60). Keep `WEB_CONCURRENCY x GUNICORN_THREADS`
   below the Supabase pool size (Dashboard, Database, Connection pooling), or normal pages will wait for sessions.
+- `LIBBY_MAX_STREAMS` caps how many Libby chats one process streams at the same time. Each one holds a worker thread and a
+  database session for the whole answer, so without a cap a handful of students could stall every other page.
+  Keep it well below `GUNICORN_THREADS` (the default 2 leaves 2 of the 4 threads for normal pages). A request over the cap
+  gets 409 `server_busy` before the daily counter is touched, and the panel says "Libby is busy right now. Try again in a
+  moment." The limit is per process: with `WEB_CONCURRENCY=2` the whole site streams at most twice the value.
 - Libby needs a session-mode connection: direct, or Supavisor session mode on port 5432. Never the transaction
   pooler on port 6543: the one-stream-per-user lock is a session advisory lock, which the transaction pooler
-  cannot hold.
+  cannot hold. With `LIBBY_ENABLED=true` and `DB_PORT=6543`, `manage.py check` prints warning `libby.W001`.
 
 ## Tests
 
