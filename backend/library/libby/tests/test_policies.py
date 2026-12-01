@@ -5,7 +5,8 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
+from django.db import connection
 from django.test import SimpleTestCase, TestCase
 
 from library.libby.policies import (
@@ -99,20 +100,75 @@ class IngestTests(TestCase):
 
     def test_ingest_change_and_delete(self):
         original = real_text()
+        policy = self.tmp_policy(original)
         with FakeEmbedder() as fake:
-            ingest_policies()
+            ingest_policies(policy)
             fake.texts.clear()
             edited = original.replace("Silence must be observed at all times.", "Silence must be observed always.")
             self.assertNotEqual(edited, original)
             start = edited.index("### 5.13.5.6")
             end = edited.index("### 5.13.6.1")
             edited = edited[:start] + edited[end:]
-            report = ingest_policies(self.tmp_policy(edited))
+            policy.write_text(edited, encoding="utf-8")
+            report = ingest_policies(policy)
             embedded = list(fake.texts)
         self.assertEqual((report.updated, report.deleted, report.created, report.embed_calls), (1, 1, 0, 1))
         self.assertEqual(len(embedded), 1)
         self.assertIn("Silence must be observed always.", embedded[0])
         self.assertFalse(PolicyChunk.objects.filter(section="5.13.5.6").exists())
+
+    def test_duplicate_sections_rejected(self):
+        text = "## P\n\n### 1.1 One\nbody a\n\n### 1.1 One again\nbody b\n"
+        with FakeEmbedder() as fake:
+            ingest_policies()
+            before = list(PolicyChunk.objects.order_by("id").values_list("id", "text_hash"))
+            calls = fake.calls
+            with self.assertRaisesMessage(ValueError, "duplicate policy section"):
+                ingest_policies(self.tmp_policy(text))
+            self.assertEqual(fake.calls, calls)
+        self.assertEqual(list(PolicyChunk.objects.order_by("id").values_list("id", "text_hash")), before)
+        with self.assertRaises(ValueError):
+            chunk_policies("## P\n\n### Same — a\nx\n\n### Same — b\ny\n")
+
+    def test_duplicate_sections_command_error(self):
+        path = self.tmp_policy("## P\n\n### 1.1 One\na\n\n### 1.1 Two\nb\n")
+        with FakeEmbedder() as fake, self.assertRaises(CommandError):
+            call_command("ingest_policies", path=path, stdout=StringIO())
+        self.assertEqual(fake.calls, 0)
+
+    def test_other_file_does_not_touch_real_chunks(self):
+        with FakeEmbedder():
+            ingest_policies()
+            other = self.tmp_policy("## P\n\n### 1.1 Only\nbody\n")
+            report = ingest_policies(other)
+        self.assertEqual((report.created, report.deleted), (1, 0))
+        self.assertEqual(PolicyChunk.objects.filter(source_doc=SOURCE_DOC).count(), 17)
+        self.assertEqual(PolicyChunk.objects.filter(source_doc=other.name).count(), 1)
+
+    def test_embedding_happens_outside_the_write_transaction(self):
+        baseline = len(connection.savepoint_ids)
+        depths = []
+        with FakeEmbedder() as fake:
+            original = fake._fake
+
+            def spy(texts, **kw):
+                depths.append(len(connection.savepoint_ids))
+                return original(texts, **kw)
+
+            with mock.patch("library.libby.llm.embed_with_backoff", spy):
+                ingest_policies()
+        self.assertEqual(depths, [baseline])
+        self.assertEqual(PolicyChunk.objects.count(), 17)
+
+    def test_failed_embedding_changes_nothing(self):
+        from library.libby.llm import LLMError
+        with FakeEmbedder():
+            ingest_policies()
+        PolicyChunk.objects.update(text_hash="stale")
+        with mock.patch("library.libby.llm.embed_with_backoff", side_effect=LLMError("model_error")):
+            with self.assertRaises(LLMError):
+                ingest_policies()
+        self.assertEqual(set(PolicyChunk.objects.values_list("text_hash", flat=True)), {"stale"})
 
     def test_ingest_deletes_only_this_source(self):
         PolicyChunk.objects.create(source_doc="other.md", section="x", title="t", text="x", text_hash="h")

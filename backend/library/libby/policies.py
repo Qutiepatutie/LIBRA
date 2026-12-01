@@ -79,6 +79,10 @@ def chunk_policies(markdown):
         elif level == 3:
             heading = content
     finish()
+    sections = [c.section for c in chunks]
+    duplicates = sorted({s for s in sections if sections.count(s) > 1})
+    if duplicates:
+        raise ValueError(f"duplicate policy section: {', '.join(duplicates)}")
     return chunks
 
 
@@ -88,34 +92,39 @@ def vector_literal(vec):
 
 
 def ingest_policies(path=POLICY_PATH):
-    """Sync policy_chunks with the file; embeds only new or changed chunks, in one call."""
+    """Sync policy_chunks with the file; embeds only new or changed chunks, in one call.
+
+    Rows are keyed by the file name, so ingesting another file never touches the real policy chunks.
+    The embedding call happens before the write transaction opens.
+    """
     from library.models import PolicyChunk
 
-    chunks = chunk_policies(Path(path).read_text(encoding="utf-8"))
+    path = Path(path)
+    source_doc = path.name
+    chunks = chunk_policies(path.read_text(encoding="utf-8"))  # raises on duplicate sections, before any API call
     model = get_config().embed_model
-    with transaction.atomic():
-        existing = {row.section: row for row in PolicyChunk.objects.filter(source_doc=SOURCE_DOC)}
-        todo = [c for c in chunks
-                if (row := existing.get(c.section)) is None
-                or row.text_hash != c.text_hash or row.embedding_model != model or row.embedding is None]
-        vectors = {}
-        embed_calls = 0
-        if todo:
-            result = llm.embed_with_backoff([c.text for c in todo])
-            embed_calls = 1
-            vectors = {c.section: v for c, v in zip(todo, result.vectors)}
+    existing = {row.section: row for row in PolicyChunk.objects.filter(source_doc=source_doc)}
+    todo = [c for c in chunks
+            if (row := existing.get(c.section)) is None
+            or row.text_hash != c.text_hash or row.embedding_model != model or row.embedding is None]
 
-        created = updated = 0
+    vectors, embed_calls = {}, 0
+    if todo:
+        result = llm.embed_with_backoff([c.text for c in todo])
+        embed_calls = 1
+        vectors = {c.section: v for c, v in zip(todo, result.vectors)}
+
+    created = updated = 0
+    with transaction.atomic():
         for chunk in todo:
             values = {"title": chunk.title, "text": chunk.text, "text_hash": chunk.text_hash,
                       "embedding": vectors[chunk.section], "embedding_model": model}
             _, was_created = PolicyChunk.objects.update_or_create(
-                source_doc=SOURCE_DOC, section=chunk.section, defaults=values)
+                source_doc=source_doc, section=chunk.section, defaults=values)
             created += was_created
             updated += not was_created
-
         keep = {c.section for c in chunks}
-        deleted, _ = PolicyChunk.objects.filter(source_doc=SOURCE_DOC).exclude(section__in=keep).delete()
+        deleted, _ = PolicyChunk.objects.filter(source_doc=source_doc).exclude(section__in=keep).delete()
     return IngestReport(created, updated, len(chunks) - len(todo), deleted, embed_calls)
 
 
