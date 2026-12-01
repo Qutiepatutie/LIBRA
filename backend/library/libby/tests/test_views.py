@@ -18,6 +18,7 @@ from library.models import (
 )
 from library.test_recommender_build import RecommenderFixtures
 
+BS = chr(92)
 KEY = "sk-test-CANARY-KEY"
 ENV = {"LIBBY_ENABLED": "true", "OPENAI_API_KEY": KEY}
 URL = "/libbyChat/"
@@ -241,6 +242,58 @@ class BodyTests(ViewCase, TestCase):
         self.assertEqual(self.model.inputs[0][1], {"role": "user", "content": "a"})
 
 
+class SanitisingTests(ViewCase, TestCase):
+    NUL = chr(0)
+
+    def test_nul_message_is_logged_normally(self):
+        response, events = self.chat([say()], {"message": "a" + self.NUL + "b"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(events[-1], ("done", {}))
+        row = LibbyMessageLog.objects.get()
+        self.assertEqual(row.question, "ab")
+        self.assertEqual(self.model.inputs[0][-1], {"role": "user", "content": "ab"})
+
+    def test_lone_surrogate_message_is_logged_normally(self):
+        raw = '{"message": "a' + BS + 'ud800b' + BS + 'udc00c"}'
+        with ScriptedModel([say()]) as model, FakeEmbedder():
+            response = self.post(raw=raw)
+            events = sse(response)
+        self.assertEqual(events[-1], ("done", {}))
+        self.assertEqual(LibbyMessageLog.objects.get().question, "abc")
+        self.assertEqual(model.inputs[0][-1]["content"], "abc")
+
+    def test_nul_message_at_cap_is_429_with_a_log_row(self):
+        LibbyDailyUsage.objects.create(user=self.profile, day=date(2026, 12, 1), count=30)
+        with mock.patch("django.utils.timezone.now", return_value=datetime(2026, 12, 1, 5, 0, tzinfo=dt_timezone.utc)):
+            for message in ("a" + self.NUL + "b", "a" + chr(0xD800) + "b"):
+                response = self.post({"message": message}) if self.NUL in message else self.post(
+                    raw='{"message": "a' + BS + 'ud800b"}')
+                self.assertEqual((response.status_code, response.json()), (429, {"code": "libby_resting"}))
+        rows = list(LibbyMessageLog.objects.order_by("id"))
+        self.assertEqual([(r.status, r.question) for r in rows], [("rate_limited", "ab")] * 2)
+
+    def test_control_characters_stripped_but_newlines_kept(self):
+        self.chat([say()], {"message": "line1" + chr(10) + "line" + chr(7) + "2" + chr(0x1b)})
+        self.assertEqual(LibbyMessageLog.objects.get().question, "line1" + chr(10) + "line2")
+
+    def test_message_of_only_control_characters_is_rejected(self):
+        response = self.post({"message": self.NUL * 3})
+        self.assertEqual((response.status_code, response.json()), (400, {"code": "bad_request"}))
+        self.nothing_touched()
+
+    def test_length_counted_after_cleaning(self):
+        response, _ = self.chat([say()], {"message": "a" * 250 + self.NUL + "a" * 250})
+        self.assertEqual(response.status_code, 200)
+
+    def test_history_text_cleaned(self):
+        history = [{"role": "user", "text": "x" + self.NUL + "y"},
+                   {"role": "assistant", "text": ("z" * 1999) + self.NUL + "zz"}]
+        self.chat([say()], {"message": "now", "history": history})
+        sent = self.model.inputs[0]
+        self.assertEqual(sent[1]["content"], "xy")
+        self.assertEqual(sent[2]["content"], "z" * 2000)
+
+
 class CapTests(ViewCase, TestCase):
     def test_31st_message_is_429(self):
         rounds = [say()] * 30
@@ -414,16 +467,16 @@ class LockTests(ViewCase, TransactionTestCase):
 
     def try_lock(self, connection):
         with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_try_advisory_lock(7301, %s)", [self.profile.pk])
+            cursor.execute("SELECT pg_try_advisory_lock(%s)", [views._lock_key(self.profile.pk)])
             got = cursor.fetchone()[0]
             if got:
-                cursor.execute("SELECT pg_advisory_unlock(7301, %s)", [self.profile.pk])
+                cursor.execute("SELECT pg_advisory_unlock(%s)", [views._lock_key(self.profile.pk)])
         return got
 
     def test_second_concurrent_request_busy(self):
         other = self.other_connection()
         with other.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_lock(7301, %s)", [self.profile.pk])
+            cursor.execute("SELECT pg_advisory_lock(%s)", [views._lock_key(self.profile.pk)])
         with ScriptedModel([say()]) as model:
             response = self.post()
         self.assertEqual((response.status_code, response.json()), (409, {"code": "busy"}))
@@ -467,6 +520,32 @@ class LockTests(ViewCase, TransactionTestCase):
             close(response)
         self.assertEqual(LibbyMessageLog.objects.get().status, "error")
         self.assertEqual(LibbyDailyUsage.objects.get(user=self.profile).count, 0)
+        self.assertTrue(self.try_lock(other))
+
+    def test_lock_key_fits_large_user_ids(self):
+        for pk in (1, 2**31 - 1, 2**31 + 5, 2**40 + 3):
+            with self.subTest(pk=pk):
+                self.assertTrue(views._try_lock(pk))
+                self.assertFalse(self.try_lock_key(views._lock_key(pk)))
+                views._unlock(pk)
+        self.assertNotEqual(views._lock_key(1), views._lock_key(2))
+        self.assertLess(views._lock_key(2**40), 2**63)
+
+    def try_lock_key(self, key):
+        connection = self.other_connection()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_try_advisory_lock(%s)", [key])
+            got = cursor.fetchone()[0]
+            if got:
+                cursor.execute("SELECT pg_advisory_unlock(%s)", [key])
+        return got
+
+    def test_lock_released_when_response_construction_fails(self):
+        other = self.other_connection()
+        self.client.raise_request_exception = False
+        with ScriptedModel([say()]), mock.patch.object(views, "_Turn", side_effect=RuntimeError("boom")),                 self.assertLogs("django.request", level="ERROR"):
+            response = self.post()
+        self.assertEqual(response.status_code, 500)
         self.assertTrue(self.try_lock(other))
 
     def test_lock_released_on_429(self):

@@ -7,6 +7,7 @@ Error bodies are fixed codes and never echo input.
 import json
 import logging
 import time
+import unicodedata
 
 from django.core.exceptions import SuspiciousOperation
 from django.db import connection
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 MAX_BODY_BYTES = 262144
 MAX_HISTORY_ITEMS = 50
 MAX_HISTORY_TEXT = 2000
-LOCK_NAMESPACE = 7301  # first key of the per-user advisory lock
+LOCK_NAMESPACE = 7301  # high 32 bits of the per-user advisory lock key
 
 _last_logged_misconfig = None
 
@@ -44,6 +45,15 @@ def _log_misconfig_once(ids):
         logger.error("libby misconfigured: %s", ", ".join(sorted(key)))
 
 
+def _clean_text(text):
+    """Drop control characters (except tab and newlines) and lone surrogates.
+
+    Postgres rejects NUL and the driver cannot encode surrogates, so left in, either would stop the
+    message being logged (SC5) or turn a 429 into a 500.
+    """
+    return "".join(c for c in text if c in "\t\n\r" or unicodedata.category(c) not in ("Cc", "Cs"))
+
+
 def _parse_history(raw, limit):
     """Plain {"role", "text"} items, or None when the history is malformed."""
     if raw is None:
@@ -55,21 +65,29 @@ def _parse_history(raw, limit):
         if not isinstance(item, dict) or item.get("role") not in ("user", "assistant") \
                 or not isinstance(item.get("text"), str):
             return None
-        items.append({"role": item["role"], "text": item["text"][:MAX_HISTORY_TEXT]})
+        items.append({"role": item["role"], "text": _clean_text(item["text"])[:MAX_HISTORY_TEXT]})
     return items[-limit:] if limit > 0 else []
+
+
+def _lock_key(user_id):
+    """One bigint key: fixed namespace in the high 32 bits, the user's pk (masked to 32 bits) in the low 32.
+
+    The two-int form of pg_advisory_lock would overflow for BigAutoField pks of 2**31 or more.
+    """
+    return (LOCK_NAMESPACE << 32) | (int(user_id) & 0xFFFFFFFF)
 
 
 def _try_lock(user_id):
     # Session-level advisory lock: needs a session-mode DB connection (direct, or Supavisor session mode
     # on port 5432). Never point DB_PORT at the 6543 transaction pooler, which would leak locks across clients.
     with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_try_advisory_lock(%s, %s)", [LOCK_NAMESPACE, user_id])
+        cursor.execute("SELECT pg_try_advisory_lock(%s)", [_lock_key(user_id)])
         return cursor.fetchone()[0]
 
 
 def _unlock(user_id):
     with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_unlock(%s, %s)", [LOCK_NAMESPACE, user_id])
+        cursor.execute("SELECT pg_advisory_unlock(%s)", [_lock_key(user_id)])
 
 
 def _frame(event, data):
@@ -178,7 +196,7 @@ def libby_chat(request):
     message = payload.get("message")
     if not isinstance(message, str):
         return _reject("bad_request", 400)
-    message = message.strip().strip("﻿").strip()  # JS trim() also removes U+FEFF; Python strip() does not
+    message = _clean_text(message).strip().strip("\ufeff").strip()  # JS trim() also removes U+FEFF; Python strip() does not
     if not message:
         return _reject("bad_request", 400)
     if len(message) > cfg.max_input_chars:
@@ -189,21 +207,20 @@ def libby_chat(request):
 
     if not _try_lock(profile.pk):
         return _reject("busy", 409)
-    day = library_today()  # once per request: the same day is used to consume and to refund
     try:
-        allowed = try_consume(profile, day, cfg.daily_limit)
-        if not allowed:
+        day = library_today()  # once per request: the same day is used to consume and to refund
+        if not try_consume(profile, day, cfg.daily_limit):
             write_rate_limited(profile, question=message)
-    except Exception:
+            _unlock(profile.pk)
+            return _reject("libby_resting", 429)
+        turn = _Turn(profile, request.user.role, message, history, day)
+        response = LibbyStreamingResponse(turn.stream(), content_type="text/event-stream; charset=utf-8",
+                                          cleanup=turn.cleanup)
+        response["Cache-Control"] = "no-cache, no-store"
+        response["X-Accel-Buffering"] = "no"
+        return response
+    except BaseException:
+        # Anything between taking the lock and handing back the response must free it (the stream's
+        # cleanup owns the unlock only once the response exists).
         _unlock(profile.pk)
         raise
-    if not allowed:
-        _unlock(profile.pk)
-        return _reject("libby_resting", 429)
-
-    turn = _Turn(profile, request.user.role, message, history, day)
-    response = LibbyStreamingResponse(turn.stream(), content_type="text/event-stream; charset=utf-8",
-                                      cleanup=turn.cleanup)
-    response["Cache-Control"] = "no-cache, no-store"
-    response["X-Accel-Buffering"] = "no"
-    return response
