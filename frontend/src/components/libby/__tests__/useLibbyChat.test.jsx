@@ -1,0 +1,328 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { renderHook, act } from "@testing-library/react";
+
+vi.mock("../../../api/libby.js", () => ({ streamLibbyChat: vi.fn() }));
+
+import { streamLibbyChat } from "../../../api/libby.js";
+import { logout } from "../../../pages/auth/auth.util.js";
+import { useLibbyChat } from "../useLibbyChat.js";
+import { STORAGE_KEY, COPY, nextManilaMidnight } from "../libby.util.js";
+
+// Script a stream: events are [name, data] pairs; result is what streamLibbyChat resolves with.
+function script(events, result = { ok: true }) {
+  streamLibbyChat.mockImplementationOnce(async ({ onEvent }) => {
+    events.forEach(([n, d]) => onEvent(n, d));
+    return result;
+  });
+}
+const DONE = ["done", {}];
+const ok = (text = "ok") => script([["delta", { text }], DONE]);
+
+const stored = () => JSON.parse(sessionStorage.getItem(STORAGE_KEY));
+const lastCall = () => streamLibbyChat.mock.calls.at(-1)[0];
+
+async function sendText(result, text) {
+  await act(async () => {
+    await result.current.send(text);
+  });
+}
+
+beforeEach(() => {
+  sessionStorage.clear();
+  sessionStorage.setItem("id_number", "A");
+  streamLibbyChat.mockReset();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("useLibbyChat", () => {
+  it("happy path", async () => {
+    const books = [{ id: 1, title: "T" }];
+    const citations = [{ section: "5.1", title: "x", text: "y" }];
+    script([["delta", { text: "Hel" }], ["delta", { text: "lo" }], ["books", books], ["citations", citations], DONE]);
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hi");
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.messages).toHaveLength(2);
+    expect(result.current.messages[0]).toMatchObject({ role: "user", text: "hi", status: "done" });
+    expect(result.current.messages[1]).toMatchObject({
+      role: "assistant",
+      text: "Hello",
+      status: "done",
+      books,
+      citations,
+    });
+  });
+
+  it("send posts trimmed text", async () => {
+    ok();
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "﻿  hi  ");
+    expect(lastCall().message).toBe("hi");
+    expect(result.current.messages[0].text).toBe("hi");
+  });
+
+  it("history is last 10 done messages, text capped at 2000", async () => {
+    const { result } = renderHook(() => useLibbyChat());
+    for (let i = 0; i < 7; i++) {
+      ok("a".repeat(2500));
+      await sendText(result, `q${i}`);
+    }
+    ok();
+    await sendText(result, "final");
+    const { history, message } = lastCall();
+    expect(message).toBe("final");
+    expect(history).toHaveLength(10);
+    expect(history.every((h) => h.text.length <= 2000)).toBe(true);
+    expect(history.at(-1)).toMatchObject({ role: "assistant" });
+    expect(history.at(-1).text).toHaveLength(2000);
+    expect(history[0].role).toBe("user");
+    expect(Object.keys(history[0]).sort()).toEqual(["role", "text"]);
+  });
+
+  it("500 chars is sent, 501 is not; empty is not", async () => {
+    ok();
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "x".repeat(501));
+    await sendText(result, "   ");
+    expect(streamLibbyChat).not.toHaveBeenCalled();
+    await sendText(result, "x".repeat(500));
+    expect(streamLibbyChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("error then retry resends the same text once", async () => {
+    script([["error", { code: "timeout" }]]);
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hello");
+    expect(result.current.phase).toBe("error");
+    expect(result.current.messages).toHaveLength(1);
+    ok("fine");
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(streamLibbyChat).toHaveBeenCalledTimes(2);
+    expect(lastCall().message).toBe("hello");
+    expect(lastCall().history).toEqual([]);
+    expect(result.current.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(result.current.phase).toBe("idle");
+  });
+
+  it("network failure goes to error phase with retry", async () => {
+    streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 0, code: "network" });
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hello");
+    expect(result.current.phase).toBe("error");
+    expect(result.current.messages).toHaveLength(1);
+  });
+
+  it("refused shows refused copy, no retry phase", async () => {
+    script([["delta", { text: "partial" }], ["error", { code: "refused" }]]);
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "bad");
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.messages.at(-1)).toMatchObject({ status: "refused", text: COPY.refused });
+  });
+
+  it("partial text is discarded on error", async () => {
+    script([["delta", { text: "partial" }], ["error", { code: "model_error" }]]);
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "q");
+    expect(result.current.messages.some((m) => m.text === "partial")).toBe(false);
+  });
+
+  it("429 -> resting until Manila midnight, survives remount, then idle", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-12-01T10:00:00Z"));
+    streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 429, code: "libby_resting" });
+    const first = renderHook(() => useLibbyChat());
+    await sendText(first.result, "hi");
+    const until = nextManilaMidnight(Date.now());
+    expect(first.result.current.phase).toBe("resting");
+    expect(stored().restingUntil).toBe(until);
+    first.unmount();
+
+    const second = renderHook(() => useLibbyChat());
+    expect(second.result.current.phase).toBe("resting");
+    await sendText(second.result, "again");
+    expect(streamLibbyChat).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(until - Date.now() + 1);
+    });
+    expect(second.result.current.phase).toBe("idle");
+  });
+
+  it("409 busy", async () => {
+    streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 409, code: "busy" });
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hi");
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.messages.at(-1)).toMatchObject({ status: "busy", text: COPY.busy });
+  });
+
+  it.each([403, 503])("%i hides", async (status) => {
+    streamLibbyChat.mockResolvedValueOnce({ ok: false, status, code: "x" });
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hi");
+    expect(result.current.hidden).toBe(true);
+  });
+
+  it("hidden persists across remount", async () => {
+    streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 503, code: "disabled" });
+    const first = renderHook(() => useLibbyChat());
+    await sendText(first.result, "hi");
+    first.unmount();
+    const second = renderHook(() => useLibbyChat());
+    expect(second.result.current.hidden).toBe(true);
+  });
+
+  it("owner mismatch discards stored chat", () => {
+    sessionStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        owner: "B",
+        messages: [{ id: "1", role: "user", text: "secret", books: [], citations: [], status: "done" }],
+        restingUntil: 0,
+        hidden: false,
+      })
+    );
+    const { result } = renderHook(() => useLibbyChat());
+    expect(result.current.messages).toEqual([]);
+    expect(stored().owner).toBe("A");
+    expect(JSON.stringify(stored())).not.toContain("secret");
+  });
+
+  it("unparsable stored JSON is discarded", () => {
+    sessionStorage.setItem(STORAGE_KEY, "{nope");
+    const { result } = renderHook(() => useLibbyChat());
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it("restores the same owner's chat; only done/refused stored", async () => {
+    ok("answer");
+    const first = renderHook(() => useLibbyChat());
+    await sendText(first.result, "q1");
+    streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 409, code: "busy" });
+    await sendText(first.result, "q2");
+    expect(stored().messages.every((m) => ["done", "refused"].includes(m.status))).toBe(true);
+    first.unmount();
+    const second = renderHook(() => useLibbyChat());
+    expect(second.result.current.messages.map((m) => m.text)).toEqual(["q1", "answer", "q2"]);
+  });
+
+  it("newChat clears messages", async () => {
+    ok();
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hi");
+    act(() => result.current.newChat());
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.phase).toBe("idle");
+    expect(stored().messages).toEqual([]);
+  });
+
+  it("newChat keeps an active resting period", async () => {
+    streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 429, code: "libby_resting" });
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hi");
+    act(() => result.current.newChat());
+    expect(result.current.phase).toBe("resting");
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it("logout leaves no libby key", async () => {
+    ok();
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hi");
+    expect(sessionStorage.getItem(STORAGE_KEY)).not.toBeNull();
+    vi.stubGlobal("location", { href: "" });
+    logout();
+    vi.unstubAllGlobals();
+    expect(Object.keys(sessionStorage).filter((k) => k.startsWith("libby:"))).toEqual([]);
+  });
+
+  it("null owner does not persist", async () => {
+    sessionStorage.removeItem("id_number");
+    ok();
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hi");
+    expect(result.current.messages).toHaveLength(2);
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it("non-array books/citations are ignored", async () => {
+    script([
+      ["delta", { text: "a" }],
+      ["books", {}],
+      ["books", "x"],
+      ["citations", [1, null]],
+      ["citations", "x"],
+      DONE,
+    ]);
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hi");
+    expect(result.current.messages.at(-1)).toMatchObject({ books: [], citations: [], text: "a" });
+  });
+
+  it.each([
+    [400, "message_too_long"],
+    [413, "too_large"],
+  ])("%i is not retryable", async (status, code) => {
+    streamLibbyChat.mockResolvedValueOnce({ ok: false, status, code });
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hi");
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.messages.at(-1)).toMatchObject({ status: "failed", text: COPY.error });
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(streamLibbyChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborted result is ignored", async () => {
+    streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 0, code: "aborted" });
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "hi");
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.messages.map((m) => m.role)).toEqual(["user"]);
+  });
+
+  it("newChat mid-stream aborts and ignores the late result", async () => {
+    let finish;
+    streamLibbyChat.mockImplementationOnce(
+      ({ onEvent, signal }) =>
+        new Promise((resolve) => {
+          onEvent("delta", { text: "x" });
+          finish = () => resolve(signal.aborted ? { ok: false, status: 0, code: "aborted" } : { ok: true });
+        })
+    );
+    const { result } = renderHook(() => useLibbyChat());
+    let p;
+    act(() => {
+      p = result.current.send("hi");
+    });
+    expect(result.current.phase).toBe("streaming");
+    act(() => result.current.newChat());
+    await act(async () => {
+      finish();
+      await p;
+    });
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it("aborts on unmount", async () => {
+    let signal;
+    streamLibbyChat.mockImplementationOnce(({ signal: s }) => {
+      signal = s;
+      return new Promise(() => {});
+    });
+    const { result, unmount } = renderHook(() => useLibbyChat());
+    act(() => {
+      result.current.send("hi");
+    });
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
+  });
+});
