@@ -1,0 +1,195 @@
+/* Layout only; visuals are intentionally minimal for a designer to restyle. */
+.panel {
+    display: flex;
+    flex-direction: column;
+    width: min(360px, 100%);
+    height: min(560px, 100%);
+    background: #fff;
+    border: 1px solid var(--secondary-color);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+@media (max-width: 768px) {
+    .panel {
+        width: 100%;
+        height: 100%;
+        border-radius: 0;
+    }
+}
+
+.header {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    padding: 0.5em 0.75em;
+    background: var(--primary-color);
+    color: #fff;
+}
+
+.title {
+    flex: 1;
+    font-weight: 700;
+}
+
+.headerButton {
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+.list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5em;
+    padding: 0.75em;
+}
+
+.greeting {
+    margin: 0;
+}
+
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4em;
+}
+
+.chip {
+    border: 1px solid var(--primary-color);
+    border-radius: 999px;
+    background: transparent;
+    padding: 0.25em 0.75em;
+    cursor: pointer;
+}
+
+.message {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4em;
+    max-width: 90%;
+}
+
+.user {
+    align-self: flex-end;
+}
+
+.bubble {
+    margin: 0;
+    padding: 0.5em 0.75em;
+    border-radius: 10px;
+    background: var(--secondary-color);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.user .bubble {
+    background: var(--primary-color);
+    color: #fff;
+}
+
+.card {
+    display: flex;
+    gap: 0.5em;
+    width: 100%;
+    padding: 0.5em;
+    border: 1px solid var(--secondary-color);
+    border-radius: 8px;
+    background: #fff;
+    text-align: left;
+    cursor: pointer;
+}
+
+.cover {
+    width: 40px;
+    height: 56px;
+    object-fit: cover;
+}
+
+.cardBody {
+    display: flex;
+    flex-direction: column;
+    overflow-wrap: anywhere;
+}
+
+.cardMeta,
+.note {
+    font-size: 0.8em;
+    opacity: 0.8;
+}
+
+.citations {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3em;
+}
+
+.citation {
+    border: 1px solid var(--primary-color);
+    border-radius: 6px;
+    background: transparent;
+    padding: 0.1em 0.5em;
+    font-size: 0.8em;
+    cursor: pointer;
+}
+
+.popover {
+    flex-basis: 100%;
+    margin: 0;
+    padding: 0.5em;
+    border: 1px solid var(--secondary-color);
+    border-radius: 6px;
+    background: #fff;
+    font-size: 0.85em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.status {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+}
+
+.owl {
+    width: 28px;
+    height: 28px;
+}
+
+.error {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+}
+
+.footer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25em;
+    padding: 0.5em 0.75em;
+    border-top: 1px solid var(--secondary-color);
+}
+
+.inputRow {
+    display: flex;
+    gap: 0.5em;
+    align-items: flex-end;
+}
+
+.input {
+    flex: 1;
+    resize: none;
+    font: inherit;
+}
+
+.counter {
+    align-self: flex-end;
+    font-size: 0.75em;
+}
+
+.overLimit {
+    color: var(--overdue-color);
+}
