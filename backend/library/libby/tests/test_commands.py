@@ -34,9 +34,18 @@ def run(command, *args, **kwargs):
     return out.getvalue()
 
 
+def smoke_rounds(chat=None, contract=None, final=None):
+    """Rounds libby_smoke consumes: a plain chat, a forced tool call, then the round after the tool result."""
+    return [
+        chat or [("text", "OK")],
+        contract or [("reasoning", "r1"), ("call", "search_policies", {"query": "smoke test"}, "call_1")],
+        final or [("text", "done")],
+    ]
+
+
 class SmokeTests(SimpleTestCase):
     def test_smoke_prints_ok(self):
-        with env(**WITH_KEY), ScriptedModel([[("text", "OK")]]), FakeEmbedder():
+        with env(**WITH_KEY), ScriptedModel(smoke_rounds()), FakeEmbedder():
             out = run("libby_smoke")
         self.assertIn("text=OK", out)
         self.assertIn("dims=1536", out)
@@ -45,10 +54,11 @@ class SmokeTests(SimpleTestCase):
         self.assertIn("input_tokens=10", out)
         self.assertIn("output_tokens=5", out)
         self.assertIn("reasoning_tokens=3", out)
+        self.assertIn("tools_contract=ok", out)
         self.assertNotIn(CANARY, out)
 
     def test_smoke_does_not_need_libby_enabled(self):
-        with env(**WITH_KEY, LIBBY_ENABLED="false"), ScriptedModel([[("text", "OK")]]), FakeEmbedder():
+        with env(**WITH_KEY, LIBBY_ENABLED="false"), ScriptedModel(smoke_rounds()), FakeEmbedder():
             self.assertIn("text=OK", run("libby_smoke"))
 
     def test_smoke_missing_key(self):
@@ -71,19 +81,50 @@ class SmokeTests(SimpleTestCase):
         def boom(texts, **_):
             raise LLMError("rate_limited", f"leaked {CANARY}")
 
-        with env(**WITH_KEY), ScriptedModel([[("text", "OK")]]), mock.patch("library.libby.llm.embed", boom):
+        with env(**WITH_KEY), ScriptedModel(smoke_rounds()), mock.patch("library.libby.llm.embed", boom):
             with self.assertRaises(CommandError) as ctx:
                 run("libby_smoke")
         self.assertEqual(str(ctx.exception), "libby_smoke failed: rate_limited")
 
-    def test_smoke_uses_the_scripted_round_only(self):
+    def test_smoke_uses_the_scripted_rounds_only(self):
         """The suite must never reach the real API: the fake rounds are consumed and nothing else is called."""
-        model = ScriptedModel([[("text", "OK")]])
+        model = ScriptedModel(smoke_rounds())
         with env(**WITH_KEY), model, FakeEmbedder() as fake:
             run("libby_smoke")
-        self.assertEqual(len(model.inputs), 1)
-        self.assertEqual(model.tools, [[]])
+        self.assertEqual(len(model.inputs), 3)
+        self.assertEqual(model.tools[0], [])
         self.assertEqual(fake.texts, ["Libby smoke test"])
+
+    def test_smoke_exercises_strict_schemas_and_the_stateless_second_round(self):
+        from library.libby import tools
+
+        model = ScriptedModel(smoke_rounds())
+        with env(**WITH_KEY), model, FakeEmbedder():
+            run("libby_smoke")
+        # Round 2 sends the real strict tool schemas and forces a call to search_policies.
+        self.assertEqual(model.tools[1], tools.SCHEMAS)
+        self.assertEqual(model.tool_choices[1], {"type": "function", "name": "search_policies"})
+        self.assertTrue(all(s["strict"] for s in model.tools[1]))
+        # Round 3 passes back the model's own output items (reasoning included), then the tool result.
+        second = model.inputs[2]
+        self.assertEqual([i.get("type") for i in second[len(model.inputs[1]):]],
+                         ["reasoning", "function_call", "function_call_output"])
+        output = second[-1]
+        self.assertEqual(output["call_id"], "call_1")
+        self.assertTrue(output["output"].startswith("<policy_text>"))
+        self.assertEqual(model.tools[2], tools.SCHEMAS)
+
+    def test_smoke_fails_cleanly_when_no_tool_call_comes_back(self):
+        with env(**WITH_KEY), ScriptedModel(smoke_rounds(contract=[("text", "no call")])), FakeEmbedder():
+            with self.assertRaises(CommandError) as ctx:
+                run("libby_smoke")
+        self.assertEqual(str(ctx.exception), "libby_smoke failed: no_tool_call")
+
+    def test_smoke_fails_cleanly_when_the_second_round_does_not_complete(self):
+        with env(**WITH_KEY), ScriptedModel(smoke_rounds(final=[("incomplete",)])), FakeEmbedder():
+            with self.assertRaises(CommandError) as ctx:
+                run("libby_smoke")
+        self.assertEqual(str(ctx.exception), "libby_smoke failed: incomplete")
 
 
 class PolicyEvalTests(TestCase):

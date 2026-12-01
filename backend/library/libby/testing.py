@@ -62,12 +62,14 @@ class ScriptedModel:
         self.usage = usage or Usage(10, 2, 5, 3)
         self.inputs = []
         self.tools = []
+        self.tool_choices = []
         self._patch = None
 
-    def _stream_round(self, input_items, tools, *, deadline=None, clock=None, on_sent=None):
+    def _stream_round(self, input_items, tools, *, deadline=None, clock=None, on_sent=None, tool_choice=None):
         index = len(self.inputs)
         self.inputs.append(copy.deepcopy(input_items))
         self.tools.append(tools)
+        self.tool_choices.append(tool_choice)
         if index >= len(self.rounds):
             raise AssertionError(f"stream_round called {index + 1} times; only {len(self.rounds)} rounds scripted")
         if on_sent is not None:

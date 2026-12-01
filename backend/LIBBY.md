@@ -48,7 +48,7 @@ Run these in order, against Supabase only with the owner watching:
    with no policies, so the Data API sees nothing.
 3. `python manage.py ingest_policies`
 4. `python manage.py embed_books`
-5. `python manage.py libby_smoke` (one chat call and one embedding call; prints model, tokens and dimensions).
+5. `python manage.py libby_smoke` (three chat calls and one embedding call; prints model, tokens and dimensions). Besides a plain chat, it sends the real strict tool schemas with a forced `search_policies` call, then passes the model's output items back with a canned tool result (`store=False`), which is exactly what a real turn does. If strict mode rejects a schema keyword or the stateless re-send is refused, it fails here, before any user does; it prints only the error code.
 6. `python manage.py libby_eval policies` (must pass every answerable question; unanswerable ones print a
    `REVIEW` line to read).
 7. `python manage.py libby_eval books --out books_eval.csv`, then the team fills the `relevant` column

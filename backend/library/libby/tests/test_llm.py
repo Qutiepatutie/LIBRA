@@ -251,6 +251,16 @@ class StreamRoundTests(SimpleTestCase):
         self.assertEqual(max(seen), 10)  # stopped at the first event past the deadline, not later
         self.assertTrue(client.stream.closed)
 
+    def test_tool_choice_only_sent_when_given(self):
+        client = FakeClient([completed()])
+        run(client)
+        self.assertNotIn("tool_choice", client.kwargs)
+        client = FakeClient([completed()])
+        choice = {"type": "function", "name": "search_policies"}
+        with mock.patch.object(llm, "get_client", return_value=client):
+            list(stream_round([], [TOOL], deadline=200.0, clock=FakeClock(), tool_choice=choice))
+        self.assertEqual(client.kwargs["tool_choice"], choice)
+
     def test_on_sent_called_just_before_the_request(self):
         order = []
         client = FakeClient([completed()])

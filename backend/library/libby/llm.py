@@ -103,7 +103,7 @@ def _usage_from(response):
     return Usage(usage.input_tokens or 0, cached, usage.output_tokens or 0, reasoning)
 
 
-def stream_round(input_items, tools, *, deadline, clock=time.monotonic, on_sent=None):
+def stream_round(input_items, tools, *, deadline, clock=time.monotonic, on_sent=None, tool_choice=None):
     """Run one Responses round. Yields text deltas only; returns the RoundResult.
 
     Use as ``result = yield from llm.stream_round(...)``. ``deadline`` is an absolute ``clock()``
@@ -121,7 +121,9 @@ def stream_round(input_items, tools, *, deadline, clock=time.monotonic, on_sent=
         try:
             if on_sent is not None:
                 on_sent()
+            extra = {} if tool_choice is None else {"tool_choice": tool_choice}  # only the smoke check forces a tool
             stream = client.responses.create(
+                **extra,
                 model=config.chat_model,
                 input=input_items,
                 tools=tools,
