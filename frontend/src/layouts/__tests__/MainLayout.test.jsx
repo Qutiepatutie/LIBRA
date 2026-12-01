@@ -151,5 +151,13 @@ describe("MainLayout Libby launcher", () => {
     expect(rule("panel")).toMatch(/height:\s*100%/);
     expect(rule("list")).toMatch(/overflow-y:\s*auto/);
     expect(rule("list")).toMatch(/min-height:\s*0/);
+
+    // Mobile: the media block must reset the desktop size so the insets decide the dock (full width,
+    // stopping above the launcher); otherwise width/height win over right/bottom.
+    const media = libbyCss.slice(libbyCss.lastIndexOf("@media (max-width: 768px)"));
+    const mobileDock = media.slice(media.indexOf(".dock {"), media.indexOf("}", media.indexOf(".dock {")));
+    expect(mobileDock).toMatch(/width: *auto/);
+    expect(mobileDock).toMatch(/height: *auto/);
+    expect(mobileDock).toMatch(/inset:/);
   });
 });

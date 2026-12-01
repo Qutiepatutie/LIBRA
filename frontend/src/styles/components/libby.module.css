@@ -230,6 +230,8 @@
     }
 
     .dock {
+        width: auto;
+        height: auto;
         inset: var(--header-height) 0 calc(var(--bottomnav-height) + 76px) 0;
     }
 }
