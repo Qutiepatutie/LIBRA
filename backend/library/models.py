@@ -5,6 +5,9 @@ from django.utils.html import MAX_URL_LENGTH
 from accounts.models import UserProfile, EducationLevel, year_level_validator
 from django.contrib.postgres.fields import ArrayField
 
+# Dimension of the Libby embedding vectors; must match LIBBY_EMBED_DIM and the vector(n) columns.
+EMBED_DIM = 1536
+
 class StatusChoices(models.TextChoices):
     ACTIVE = 'Active'
     DUE = 'Due'
