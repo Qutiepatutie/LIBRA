@@ -59,8 +59,9 @@ SCHEMAS = [
           "The signed-in student's own current loans, requests and unpaid fines. Takes no arguments.",
           {}),
     _tool("show_books",
-          "The only way to show book cards to the student. Pass up to 5 books from the candidates you retrieved, "
-          "each with a short reason. Books not returned by a search tool this turn are ignored.",
+          "The only way to show book cards to the student. Pass up to 5 books from the candidates you retrieved "
+          "that fit the request, each with a short reason. Do not call it when no candidate is related. "
+          "Books not returned by a search tool this turn are ignored.",
           {"books": {"type": "array", "maxItems": 5, "items": {
               "type": "object",
               "properties": {"id": {"type": "integer"}, "reason": {"type": "string", "maxLength": 120}},

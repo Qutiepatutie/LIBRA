@@ -8,6 +8,7 @@ from django.test.utils import CaptureQueriesContext
 
 from library.libby import tools
 from library.libby.agent import TurnRecord, build_input, render_system_prompt, run_turn
+from library.libby.books import embed_books
 from library.libby.llm import Usage
 from library.libby.policies import ingest_policies
 from library.libby.testing import FakeEmbedder, ScriptedModel
@@ -129,6 +130,20 @@ class BookTests(AgentCase):
         ])
         self.assertIn('"matched": null', self.model.inputs[1][-1]["output"])
         self.assertEqual([c["id"] for c in self.data(events, "books")], [a.pk])
+
+    def test_unrelated_candidates_not_carded_when_model_skips_show_books(self):
+        self.make_book("813 F", "The Great Gatsby", "Fitzgerald")
+        embed_books()  # vector search always returns the nearest titles, related or not
+        events = self.run_turn([
+            [call("search_books", {"query": "Rizal", "include_theses": False}, "c1")],
+            [("text", "The LRC catalog doesn't seem to have books on that. Try other words, "
+                      "or please ask a librarian at the LRC counter.")],
+        ], message="books about Rizal")
+        self.assertIn("The Great Gatsby", self.model.inputs[1][-1]["output"])
+        self.assertIsNone(self.data(events, "books"))
+        self.assertNotIn("books", self.names(events))
+        self.assertEqual(events[-1], ("done", {}))
+        self.assertEqual(self.record.status, "fallback")
 
     def test_show_books_unknown_id_dropped(self):
         a = self.make_book("610.1 A", "Nursing Basics", "Smith")
@@ -482,3 +497,12 @@ class PromptTests(AgentCase):
         self.assertIn("returns an error", prompt)
         self.assertIn("can't check that right now", prompt)
         self.assertIn("never answer from memory", prompt.lower())
+
+    def test_prompt_only_shows_books_that_fit(self):
+        prompt = render_system_prompt("student", TODAY)
+        # only fitting books; closely related ones are flagged as not exact; nothing related means no cards
+        self.assertIn("show only books from this turn's results that fit the request", prompt)
+        self.assertIn("never add unrelated books to fill space", prompt)
+        self.assertIn("not an exact match", prompt)
+        self.assertIn("If nothing is related, do not call show_books", prompt)
+        self.assertIn("the LRC catalog doesn't seem to have books on that", prompt)
