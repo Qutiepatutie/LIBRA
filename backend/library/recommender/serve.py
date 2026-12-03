@@ -9,7 +9,7 @@ from ..serializers import BooksSerializer
 logger = logging.getLogger("library.recommender")
 
 DEFAULT_MIN_SCORE = 0.10
-MAX_CARDS = 4
+MAX_CARDS = 5
 
 
 def min_score(item_type):
