@@ -34,6 +34,15 @@ def _norm(text):
     return " ".join(text.lower().split())
 
 
+PLACEHOLDER_TEXT = {"", "none", "null"}
+
+
+def _real_text(value):
+    """The stripped text, or "" when it is blank or a saved placeholder such as the literal "None"."""
+    text = str(value).strip() if value is not None else ""
+    return "" if text.lower() in PLACEHOLDER_TEXT else text
+
+
 def _dewey_label(call_number):
     token = subject_token(call_number)
     return token[1] if token else None
@@ -48,10 +57,12 @@ def embed_text(book):
     if label:
         lines.append(f"Subject: {label}")
     lines.append(f"Type: {book.item_type}")
-    if book.description:
-        lines.append(book.description)
-    if book.tags:
-        lines.append("Tags: " + ", ".join(str(tag) for tag in book.tags))
+    description = _real_text(book.description)
+    if description:
+        lines.append(description)
+    tags = [tag for tag in map(_real_text, book.tags or []) if tag]
+    if tags:
+        lines.append("Tags: " + ", ".join(tags))
     return "\n".join(lines)
 
 

@@ -506,3 +506,12 @@ class PromptTests(AgentCase):
         self.assertIn("not an exact match", prompt)
         self.assertIn("If nothing is related, do not call show_books", prompt)
         self.assertIn("the LRC catalog doesn't seem to have books on that", prompt)
+
+    def test_prompt_never_describes_a_book_from_memory(self):
+        prompt = render_system_prompt("student", TODAY)
+        # the model never sees descriptions, so it must not invent a summary for a title
+        self.assertIn("15. If asked what a book is about", prompt)
+        self.assertIn("do not describe it from memory", prompt)
+        self.assertIn("you don't have a summary for it", prompt)
+        self.assertIn("tapping the book card", prompt)
+        self.assertIn("ask a librarian at the LRC counter", prompt)

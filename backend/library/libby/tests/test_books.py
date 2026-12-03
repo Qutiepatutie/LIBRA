@@ -44,6 +44,14 @@ class EmbedTextTests(BookFixtures, TestCase):
         thesis = self.make_book("TH 1", "A Thesis", "Doe", [], "", item_type=ItemType.THESIS)
         self.assertIn("Type: thesis", embed_text(thesis))
 
+    def test_embed_text_skips_placeholder_description_and_tags(self):
+        # production rows hold the literal string "None" as a description; it must not reach the embedding
+        for n, placeholder in enumerate(("None", "  none ", "NULL", "   ")):
+            book = self.make_book(f"XYZ {n}", "Plain Title", "", ["None", " null ", ""], placeholder)
+            self.assertEqual(embed_text(book), "Plain Title\nType: book", placeholder)
+        kept = self.make_book("XYZ 9", "Plain Title", "", ["none", "care"], "None of the above: a quiz book")
+        self.assertEqual(embed_text(kept), "Plain Title\nType: book\nNone of the above: a quiz book\nTags: care")
+
 
 class EmbedBooksTests(BookFixtures, TestCase):
     def test_embed_books_hash_skip(self):
