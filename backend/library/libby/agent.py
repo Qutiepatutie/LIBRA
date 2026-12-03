@@ -11,6 +11,7 @@ from pathlib import Path
 
 from library.user_analytics import library_today
 
+from . import books as book_search
 from . import grounding, llm, tools
 from .config import get_config
 from .llm import LLMError, Usage
@@ -40,6 +41,35 @@ def render_system_prompt(role, today):
     text = PROMPT_PATH.read_text(encoding="utf-8")
     pretty = f"{today:%A}, {today.day} {today:%B %Y} (Asia/Manila)"
     return text.replace("{{ROLE}}", role).replace("{{TODAY}}", pretty)
+
+
+def render_history(history):
+    """History with each assistant item's shown cards appended to its text as <shown_books> reference data.
+
+    Titles and authors are read from the database (visible, non-archived titles only; any other id is
+    dropped); the client sends only ids and reasons. The ids themselves are not shown to the model and
+    never become show_books candidates: only this turn's tool results do.
+    """
+    def shown(item):
+        if isinstance(item, dict) and item.get("role") == "assistant" and isinstance(item.get("text"), str):
+            return item.get("books") or []
+        return []
+
+    ids = [book["id"] for item in history for book in shown(item)]
+    titles = book_search.shown_titles(ids) if ids else {}
+    rendered = []
+    for item in history:
+        rows, seen = [], set()
+        for book in shown(item):
+            if book["id"] in titles and book["id"] not in seen:
+                seen.add(book["id"])
+                rows.append({**titles[book["id"]], "reason": book["reason"]})
+        if not rows:
+            rendered.append(item)  # build_input drops anything that is not plain role/text
+            continue
+        block = tools.wrap_rows("shown_books", rows)
+        rendered.append({"role": "assistant", "text": f"{item['text']}\n\n{block}" if item["text"] else block})
+    return rendered
 
 
 def build_input(system, history, message):
@@ -75,7 +105,7 @@ def _turn(profile, role, message, history, record, today, clock):
     box = tools.build_tools(profile, role, today, deadline=deadline, clock=clock)
     record.tools = box.state.records
     citations = grounding.CitationFilter(box.state.sections)
-    input_items = build_input(render_system_prompt(role, today), history, message)
+    input_items = build_input(render_system_prompt(role, today), render_history(history), message)
 
     for _ in range(config.max_rounds):
         if clock() >= deadline:

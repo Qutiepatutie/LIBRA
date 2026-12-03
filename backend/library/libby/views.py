@@ -19,7 +19,7 @@ from rest_framework.response import Response
 from accounts.models import RoleChoices, UserProfile
 from library.user_analytics import library_today
 
-from . import agent, config
+from . import agent, config, grounding
 from .text import clean_text
 from .logging import refund, try_consume, write_log, write_rate_limited
 
@@ -58,8 +58,25 @@ def _log_misconfig_once(ids):
         logger.error("libby misconfigured: %s", ", ".join(sorted(key)))
 
 
+def _parse_shown_books(raw):
+    """The {id, reason} cards an assistant item says it showed, or None when malformed.
+
+    Only ids and reasons are accepted: titles come from the database (agent.render_history), and history
+    ids are never show_books candidates.
+    """
+    if not isinstance(raw, list) or len(raw) > grounding.MAX_CARDS:
+        return None
+    books = []
+    for book in raw:
+        if not isinstance(book, dict) or set(book) != {"id", "reason"} \
+                or type(book["id"]) is not int or not isinstance(book["reason"], str):
+            return None
+        books.append({"id": book["id"], "reason": grounding.clean_reason(book["reason"])})
+    return books
+
+
 def _parse_history(raw, limit):
-    """Plain {"role", "text"} items, or None when the history is malformed."""
+    """{"role", "text"} items (assistant items may add "books"), or None when the history is malformed."""
     if raw is None:
         return []
     if not isinstance(raw, list) or len(raw) > MAX_HISTORY_ITEMS:
@@ -69,7 +86,13 @@ def _parse_history(raw, limit):
         if not isinstance(item, dict) or item.get("role") not in ("user", "assistant") \
                 or not isinstance(item.get("text"), str):
             return None
-        items.append({"role": item["role"], "text": clean_text(item["text"])[:MAX_HISTORY_TEXT]})
+        parsed = {"role": item["role"], "text": clean_text(item["text"])[:MAX_HISTORY_TEXT]}
+        if "books" in item:
+            books = _parse_shown_books(item["books"]) if item["role"] == "assistant" else None
+            if books is None:
+                return None
+            parsed["books"] = books
+        items.append(parsed)
     return items[-limit:] if limit > 0 else []
 
 

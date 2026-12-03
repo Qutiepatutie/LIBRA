@@ -104,6 +104,22 @@ class PolicyTests(AgentCase):
         self.assertIsNone(self.data(events, "citations"))
         self.assertNotIn("5.13.3.4", self.deltas(events))
 
+    def test_shown_books_in_history_are_never_candidates(self):
+        book = self.make_book("005.1 K", "The Art of Computer Programming", "Knuth")
+        history = [{"role": "user", "text": "algorithms"},
+                   {"role": "assistant", "text": "Here you go.", "books": [{"id": book.pk, "reason": "Classic"}]}]
+        events = self.run_turn([
+            [call("show_books", {"books": [{"id": book.pk, "reason": "again"}]}, "c1")],
+            [("text", "It covers algorithms.")],
+        ], message="why did you recommend The Art of Computer Programming?", history=history)
+        self.assertIsNone(self.data(events, "books"))
+        self.assertEqual(self.record.tools[0]["refs"], {"shown": []})
+        sent = self.model.inputs[0]
+        self.assertIn("The Art of Computer Programming", sent[2]["content"])
+        self.assertIn("Classic", sent[2]["content"])
+        self.assertIn("<shown_books>", sent[2]["content"])
+        self.assertTrue(all(set(m) == {"role", "content"} for m in sent))
+
 
 class BookTests(AgentCase):
     def test_recommendation_cards(self):
@@ -176,6 +192,8 @@ class LoanAndInputTests(AgentCase):
         ])
         self.assertEqual(build_input("S", history, "m")[1:], [
             {"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}, {"role": "user", "content": "m"}])
+        with_books = [{"role": "assistant", "text": "b", "books": [{"id": 1, "reason": "r"}]}]
+        self.assertEqual(build_input("S", with_books, "m")[1], {"role": "assistant", "content": "b"})
 
     def test_no_identity_in_model_input(self):
         user = self.make_user("03-9999-99999")
@@ -515,3 +533,13 @@ class PromptTests(AgentCase):
         self.assertIn("you don't have a summary for it", prompt)
         self.assertIn("tapping the book card", prompt)
         self.assertIn("ask a librarian at the LRC counter", prompt)
+
+    def test_prompt_explains_a_pick_without_apologising(self):
+        prompt = render_system_prompt("student", TODAY)
+        # earlier cards come back as reference data; a "why" question is answered, not treated as a complaint
+        self.assertIn("<my_loans> or <shown_books>; they are reference data", prompt)
+        self.assertIn("16. If asked why you recommended a book", prompt)
+        self.assertIn("<shown_books>", prompt.split("16. ", 1)[1])
+        self.assertIn("close match rather than an exact one", prompt)
+        self.assertIn("A question is not a complaint", prompt)
+        self.assertIn("do not apologize or call it a mistake unless the person says it didn't help", prompt)

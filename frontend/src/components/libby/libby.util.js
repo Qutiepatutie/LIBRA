@@ -3,6 +3,9 @@ export const MAX_CHARS = 500;
 export const COUNTER_FROM = 400;
 export const HISTORY_TURNS = 10;
 export const HISTORY_TEXT_MAX = 2000;
+// Cards an assistant history item says it showed: the server's show_books limits.
+export const HISTORY_BOOKS_MAX = 5;
+export const HISTORY_REASON_MAX = 120;
 
 export const COPY = {
     greeting: "Hi! I'm Libby. I can answer LRC rules and help you find books.",

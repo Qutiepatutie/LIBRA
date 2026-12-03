@@ -4,6 +4,8 @@ import { streamLibbyChat } from "../../api/libby.js";
 import { getStorage } from "../../pages/auth/auth.util.js";
 import {
     COPY,
+    HISTORY_BOOKS_MAX,
+    HISTORY_REASON_MAX,
     HISTORY_TEXT_MAX,
     HISTORY_TURNS,
     MAX_CHARS,
@@ -72,11 +74,27 @@ function loadInitial() {
     }
 }
 
+// The cards an answer showed, as the server accepts them: only {id, reason}, at most 5, reason capped in code
+// points like the server's. Anything else (e.g. from edited sessionStorage) is dropped so the history stays valid.
+function shownBooks(books) {
+    return (Array.isArray(books) ? books : [])
+        .filter(b => b && Number.isSafeInteger(b.id) && b.id > 0)
+        .slice(0, HISTORY_BOOKS_MAX)
+        .map(b => ({
+            id: b.id,
+            reason: typeof b.reason === "string" ? Array.from(b.reason).slice(0, HISTORY_REASON_MAX).join("") : "",
+        }));
+}
+
 function toHistory(messages) {
     return messages
         .filter(m => m.status === "done")
         .slice(-HISTORY_TURNS)
-        .map(m => ({ role: m.role, text: m.text.slice(0, HISTORY_TEXT_MAX) }));
+        .map(m => {
+            const item = { role: m.role, text: m.text.slice(0, HISTORY_TEXT_MAX) };
+            const books = m.role === "assistant" ? shownBooks(m.books) : [];
+            return books.length ? { ...item, books } : item;
+        });
 }
 
 export function useLibbyChat() {

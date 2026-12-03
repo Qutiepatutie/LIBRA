@@ -82,6 +82,50 @@ describe("useLibbyChat", () => {
     expect(Object.keys(history[0]).sort()).toEqual(["role", "text"]);
   });
 
+  it("history carries the shown cards as {id, reason} on assistant items only", async () => {
+    const card = (id, reason) => ({ id, title: `T${id}`, author: "A", item_type: "book", cover_url: null,
+      status: { state: "available" }, reason });
+    script([["delta", { text: "Here." }], ["books", [card(7, "Classic text"), card(8, "")]], DONE]);
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "algorithms");
+    ok("No books this time.");
+    await sendText(result, "and rules?");
+    ok();
+    await sendText(result, "why that one?");
+    const { history } = lastCall();
+    expect(history).toEqual([
+      { role: "user", text: "algorithms" },
+      { role: "assistant", text: "Here.", books: [{ id: 7, reason: "Classic text" }, { id: 8, reason: "" }] },
+      { role: "user", text: "and rules?" },
+      { role: "assistant", text: "No books this time." },
+    ]);
+  });
+
+  it("history books are capped at 5, reasons at 120 characters, and bad entries dropped", async () => {
+    const long = "😀".repeat(130);
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+      owner: "A",
+      messages: [
+        { id: "u", role: "user", text: "q", status: "done", books: [{ id: 1, reason: "user books are never sent" }] },
+        { id: "a", role: "assistant", text: "a", status: "done", books: [
+          { id: "2", reason: "string id" }, { id: 2.5, reason: "fraction" }, { id: 0, reason: "zero" },
+          { id: 1e300, reason: "huge" }, { id: true, reason: "bool" }, { reason: "no id" },
+          { id: 3, reason: long }, { id: 4, reason: 5 }, { id: 5, reason: "r" }, { id: 6, reason: "r" },
+          { id: 7, reason: "r" }, { id: 8, reason: "sixth valid" },
+        ] },
+      ],
+    }));
+    ok();
+    const { result } = renderHook(() => useLibbyChat());
+    await sendText(result, "why?");
+    const { history } = lastCall();
+    expect(Object.keys(history[0]).sort()).toEqual(["role", "text"]);
+    expect(history[1].books).toEqual([
+      { id: 3, reason: "😀".repeat(120) }, { id: 4, reason: "" }, { id: 5, reason: "r" }, { id: 6, reason: "r" },
+      { id: 7, reason: "r" },
+    ]);
+  });
+
   it("500 chars is sent, 501 is not; empty is not", async () => {
     ok();
     const { result } = renderHook(() => useLibbyChat());

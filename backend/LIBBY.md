@@ -107,6 +107,16 @@ changing the matching frontend constant and rebuilding the frontend. If they dri
 rejected with 400 `message_too_long` (server lower) or the server accepts less history than the panel sends.
 The 2,000-character history limit is fixed in the server (`views.MAX_HISTORY_TEXT`) as well as the panel.
 
+An assistant history item that showed cards also carries them: `{"role": "assistant", "text": "...", "books":
+[{"id": 12, "reason": "..."}]}`, at most 5 (`HISTORY_BOOKS_MAX`) with each reason cut to 120 characters
+(`HISTORY_REASON_MAX`), the same limits as `show_books` (`grounding.MAX_CARDS`, `grounding.MAX_REASON`). The server
+rejects the whole request with 400 `bad_request` if `books` appears on a user item, is not a list, has more than 5
+entries, or any entry is not exactly `{id: integer, reason: string}` (bools, floats and extra keys such as `title`
+included); it cleans and cuts the reason itself. It looks up each id's title and author (visible, non-archived titles
+only; other ids are silently dropped) and appends them with the reason to that item's text as `<shown_books>`
+reference data, so Libby can explain an earlier pick. Those ids never become `show_books` candidates. The panel drops
+any card that would fail these checks before sending, since a 400 here would repeat on every later message.
+
 ## Accepted limitations
 
 These were reviewed and left as they are:

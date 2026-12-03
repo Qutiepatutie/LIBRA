@@ -156,6 +156,18 @@ def availability_sort(ids, statuses):
     return [i for i in kept if statuses[i]["state"] in first] + [i for i in kept if statuses[i]["state"] not in first]
 
 
+MAX_BOOK_ID = 2 ** 63 - 1
+
+
+def shown_titles(ids):
+    """Title and author (nothing else, SEC-06) for each visible non-archived id; any other id is absent."""
+    ids = [i for i in ids if type(i) is int and 0 < i <= MAX_BOOK_ID]  # out of bigint range would fail the query
+    statuses = title_status(ids)
+    visible = [i for i in ids if statuses[i]["state"] != HIDDEN]
+    return {pk: {"title": title, "author": author} for pk, title, author in
+            Books.objects.filter(pk__in=visible, is_archived=False).values_list("pk", "title", "author")}
+
+
 def candidate_rows(ids, statuses):
     """The only fields about a title that ever reach the model (SEC-06)."""
     by_id = {b.pk: b for b in Books.objects.filter(pk__in=list(ids)).defer("embedding")}
