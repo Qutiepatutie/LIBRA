@@ -97,8 +97,7 @@ select {
 .formInput input,
 .descriptionInput textarea,
 .selector select {
-    border: 2px solid #969891;
-    outline: 2px solid transparent;
+    outline: 2px solid #969891;
 }
 
 label:not(.rememberMe) {
@@ -179,13 +178,7 @@ label:not(.rememberMe) {
 
 .searchContainer img {
     margin-right: 0.5em;
-    /*margin-left: clamp(0.7em, 1vw, 2em);*/
 }
-
-/*.passContainer input {
-    width: calc(100% - 1.5em);
-    background-color: transparent;
-}*/
 
 .empty {
     outline: 2px solid #BA1A1A !important;
