@@ -177,7 +177,6 @@
             display: flex;
             padding: clamp(0.5em, 1vw, 1em);
             gap: 0.5em;
-            overflow: auto;
         }
     }
 }
