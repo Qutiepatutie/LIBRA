@@ -56,11 +56,16 @@ export function Selector({ placeholder="",value="", options, name="", label="", 
             >
                 <option hidden>{placeholder}</option>
                 {options?.map((option, index) => {
-                    const isObject = typeof option === "object";
+                    const isObject = typeof option === "object" && option !== null;
 
-                    const optionCode = isObject ? option.code : option;
+                    const optionCode = isObject
+                        ? option.code ?? option.value
+                        : option
+                    
                     const optionLabel = isObject
-                        ? `${option.code} - ${option.label}`
+                        ? option.code
+                            ? `${option.code} - ${option.label}`
+                            : option.label
                         : option;
 
                     return (

@@ -41,7 +41,7 @@ export function useAddBook() {
                 "year_published" : resp.book.year_published,
                 "pages" : resp.book.pages,
                 "tags" : resp.book.tags,
-                "cover_url" : resp.book.cover_url
+                "cover_url": resp.book.cover_url,
             }));
 
         }catch(error) {
@@ -62,6 +62,8 @@ export function useAddBook() {
         try {
             const resp = await addBookUtil(data, coverImage);
             setToastMessage(resp.message);
+            console.log(data);
+            console.log(resp.errors);
 
             return resp;
             
@@ -80,6 +82,7 @@ export function useAddBook() {
                                 "call_number",
                                 "cover_url",
                                 "tags",
+                                "item_type"
                             ].includes(key))
                 .map(key => [key, value])
         ),

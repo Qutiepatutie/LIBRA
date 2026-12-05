@@ -81,6 +81,7 @@ export default function AddBook() {
     const handleChange = (field, value) => {
         setValueErrors(prev => ({ ...prev, [field] : false}));
         setBookData(prev => {
+            
             const updated = {
                 ...prev,
                 [field]: value
@@ -294,12 +295,18 @@ export default function AddBook() {
                                     );
                                 }
     
-                                if(label === "Classification") {
+                                if(label === "Classification" || label === "Item_Type") {
                                     return (
                                         <Selector
                                             key={name}
                                             {...props}
-                                            options={categories}
+                                            options={label === "Classification"
+                                                ? categories
+                                                : [
+                                                    { label: "Book", value: "book" },
+                                                    { label: "Thesis", value: "thesis" }
+                                                ]
+                                            }
                                         />
                                     )
                                 }

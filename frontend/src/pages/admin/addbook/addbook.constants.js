@@ -9,6 +9,7 @@ export const initialFormValues = {
     accession_number: "",
     year_published: "",
     pages: "",
+    item_type: "",
     tags: [],
     classification: "",
     call_number: "",
@@ -24,7 +25,8 @@ export const labelToName = {
     Author : "author",
     Year_Published : "year_published",
     Edition : "edition",
-    Pages : "pages",
+    Pages: "pages",
+    Item_Type: "item_type",
     Description : "description",
     Tags : "tags",
     Classification : "classification",
@@ -41,5 +43,6 @@ export const initialFormErrors = {
     year_published : false,
     pages : false,
     classification : false,
-    call_number : false
+    call_number: false,
+    item_type: false,
 }
