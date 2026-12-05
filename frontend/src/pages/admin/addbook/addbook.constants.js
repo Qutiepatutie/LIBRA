@@ -36,12 +36,10 @@ export const initialFormErrors = {
     title : false,
     author : false,
     edition : false,
-    description : false,
     publisher : false,
     date_acquired : false,
     year_published : false,
     pages : false,
-    tags : false,
     classification : false,
     call_number : false
 }

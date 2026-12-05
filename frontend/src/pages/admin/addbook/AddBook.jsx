@@ -54,7 +54,7 @@ export default function AddBook() {
         setValueErrors(prev => {
             const next = { ...prev };
 
-            for(const key in prev) {
+            for(const key in initialFormErrors) {
                 next[key] = !String(bookData[key] ?? "").trim();
             }
             return next;
@@ -139,7 +139,11 @@ export default function AddBook() {
 
         console.log(empty);
 
-        if(Object.values(empty).some(Boolean)) return;
+        if(Object.values(empty).some(Boolean)) {
+            setToastMessage("Please fill in all required fields");
+            notify();
+            return;
+        }
         console.log("Book Added");
 
         if(!bookData.cover_url && !coverImage) {
