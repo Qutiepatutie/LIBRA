@@ -47,7 +47,7 @@ class Books(models.Model):
     )
 
     title = models.CharField(
-        max_length=200
+        max_length=300
     )
 
     author = models.CharField(
