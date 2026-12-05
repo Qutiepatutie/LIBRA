@@ -30,7 +30,7 @@ export default function Table({ data = [] }) {
             :historyTable
     
     const checkDate = (date) => {
-        return date ? date : "Cancelled";
+        return date ? date : "--";
     };
     
     const content = () => {
@@ -38,7 +38,7 @@ export default function Table({ data = [] }) {
             return (
                 dueBooks.map((book, index) => (
                     <tr key={index}>
-                        <td>{book.book.title}</td>
+                        <td className={styles.title}>{book.book.title}</td>
                         <td>{book.borrow_date.slice(0, 10)}</td>
                         <td>{book.due_date}</td>
                         <td>{book.status}</td>
@@ -51,11 +51,11 @@ export default function Table({ data = [] }) {
             return (
                 borrowHistory.map((book, index) => (
                     <tr key={index}>
-                        <td>{book.book.title}</td>
+                        <td className={styles.title}>{book.book.title}</td>
                         <td>{checkDate(book.borrow_date?.slice(0, 10))}</td>
                         <td>{checkDate(book.due_date)}</td>
-                        <td>{book.return_date}</td>
-                        <td>--</td>{/* TEMPORARY */}
+                        <td>{checkDate(book.return_date)}</td>
+                        <td>₱0</td>{/* TEMPORARY */}
                     </tr>
                 ))
             )
@@ -66,7 +66,7 @@ export default function Table({ data = [] }) {
                 data?.map((book) => (
                     <tr key={book.load_id}>
                         <td>{book.borrower_id}</td>
-                        <td>{book.title}</td>
+                        <td className={styles.title}>{book.title}</td>
                         <td>{book.due_date}</td>
                         <td>{book.days_overdue}</td>
                     </tr>                
@@ -90,7 +90,14 @@ export default function Table({ data = [] }) {
                             <thead>
                                 <tr>
                                     {tableTitles.map(title => (
-                                        <th key={title}>{title}</th>
+                                        <th
+                                            key={title}
+                                            className={title === "Title"
+                                                ? styles.title
+                                                : ""
+                                            }
+                                        >
+                                            {title}</th>
                                     ))}
                                 </tr>
                             </thead>
