@@ -123,12 +123,18 @@ class AllBorrowRecordSerializer(serializers.ModelSerializer):
         
 class UserBorrowRecordSerializer(serializers.ModelSerializer):
     cover_url = serializers.CharField(source="copy.book.cover_url")
+    book = BookTitleSerializer(read_only=True)
+    copy = CopyRefSerializer(read_only=True)
     
     class Meta:
         model = BorrowRecords
         fields = [
+            "book",
             "id",
             "cover_url",
+            "copy",
+            "borrow_date",
+            "return_date",
             "due_date",
             "status"
         ]

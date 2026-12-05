@@ -109,6 +109,16 @@ export async function getAllBorrowers() {
     }
 }
 
+export async function getUserBorrowedBooks() {
+    try {
+        const resp = await authFetch(`${API_URL}/getUserBorrowedBooks/`);
+
+        return await returnData(resp);
+    } catch {
+        return ({"status": 500, "message":"Connection to Server Failed"});
+    }
+}
+
 export async function exportBorrowedBooksCSV() {
     try {
         const resp = await authFetch(`${API_URL}/exportBorrowedBooksCSV/`);
