@@ -76,23 +76,21 @@ export function PasswordInput({ placeholder="", value="", name="", onChange, isE
     const [showPass, setShowPass] = useState(false);
 
     return (
-        <div className={styles.formInputPass}>
-            <div className={`${styles.passContainer} ${isEmpty ? styles.empty : ""}`}>
-                <input
-                    type={showPass ? "text" : "password"}
-                    name={name}
-                    value={value}
-                    placeholder={placeholder}
-                    onChange={onChange}
+        <div className={`${styles.passContainer} ${isEmpty ? styles.empty : ""}`}>
+            <input
+                type={showPass ? "text" : "password"}
+                name={name}
+                value={value}
+                placeholder={placeholder}
+                onChange={onChange}
+            />
+            
+            <div className={styles.iconContainer}>
+                <img
+                    src={showPass ? openBook : closedBook}
+                    onClick={() => setShowPass(!showPass)}
                 />
-                
-                <div className={styles.iconContainer}>
-                    <img
-                        src={showPass ? openBook : closedBook}
-                        onClick={() => setShowPass(!showPass)}
-                    />
-                </div> 
-            </div>
+            </div> 
         </div>
     )
 }
