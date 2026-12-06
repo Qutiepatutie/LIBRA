@@ -47,11 +47,11 @@ export function Selector({ placeholder="",value="", options, name="", label="", 
         <div className={styles.selector}>
             {label && <label htmlFor={name}>{label}</label>}
             <select
-                style={{ height: height, border: `${border ? "" : "none"}` }}
+                style={{ height: height}}
                 name={name}
                 onChange={onChange}
                 value={value}
-                className={isEmpty ? styles.empty : ""}
+                className={`${isEmpty ? styles.empty : ""} ${border ? "" : styles.noBorder}`}
                 disabled={disabled}
             >
                 <option hidden>{placeholder}</option>

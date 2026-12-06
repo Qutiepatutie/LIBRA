@@ -52,6 +52,7 @@ export default function UserDashboard() {
                     header={"My Borrowing Frequency"}
                     subHeader={"By month"}
                     data={analyticsData?.borrowing_frequency}
+                    label={"year"}
                 />
             </div>
             

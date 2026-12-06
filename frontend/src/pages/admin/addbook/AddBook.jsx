@@ -354,7 +354,7 @@ export default function AddBook() {
                                 if(label === "Description") {
                                     return (
                                         <div key={name} className={styles.descriptionWrapper}>
-                                            <DescriptionInput {...props} rows="15" />
+                                            <DescriptionInput {...props} rows="10" />
                                         </div>
                                     );
                                 }

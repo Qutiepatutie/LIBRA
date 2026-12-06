@@ -2,6 +2,7 @@ import styles from "../../styles/attendance/attendance.module.css"
 
 import { useState, useEffect} from "react"
 
+import QRCode from "react-qr-code"
 import QRScanner from "../../components/qr/QRScanner.jsx"
 import CustomButton from "../../components/ui/CustomButton.jsx";
 
@@ -56,13 +57,24 @@ export default function Attendance() {
                 <p className={styles.sub}>Scan your QR or manually enter your Student ID</p>
                 </div>
                 <div className={styles.content}>
-                <div className={styles.scannerContainer}>
-                    <div className={styles.scanner}>
+                    <div className={styles.scannerContainer}>
+                        <div className={styles.scanner}>
                             <QRScanner
                                 setData={setId}
                             />
                         </div>
                         <div className={styles.inputContainer}>
+                            <div className={`${styles.message} ${styles.register}`}>
+                                <div className={styles.qrContainer}>
+                                    <QRCode
+                                        size={256}
+                                        value={"libra-lrc.vercel.app"}
+                                        fgColor={"#5D6D4F"}
+                                        style={{height: "100%", width: "100%"}}
+                                    />
+                                </div>
+                                <p className={styles.text}>Register on <strong>LIBRA</strong> to use QR check-in next time</p>
+                            </div>
                             <form onSubmit={(e) => onSubmit(e)} className={styles.input}>
                                 <input
                                     value={idInput}
@@ -82,12 +94,11 @@ export default function Attendance() {
                                     />
                                 </div>
                             </form>
-                            
-                            <p className={`${styles.message} ${invalidId ? "" : styles.hidden}`}>
-                                Invalid ID
+                            <p className={`${styles.message} ${styles.error} ${invalidId ? "" : styles.hidden}`}>
+                                ID Number must be 11 digits (06XXXXXXXXX)
                             </p>
                         </div>
-                </div>
+                    </div>
                 </div>
             </div>
         </>

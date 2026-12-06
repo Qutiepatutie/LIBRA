@@ -33,7 +33,7 @@ export default function BorrowedBooks() {
             <div className={styles.container}>
                 <div className={styles.panel}>
                     <p className={styles.value}>{userBorrowedBooks.length}</p>
-                    <p className={styles.label}>Total Borrowed</p>
+                    <p className={styles.label}>Currently Borrowed</p>
                 </div>
                 <div className={styles.panel}>
                     <p className={styles.value}>{overdueBooks.length}</p>

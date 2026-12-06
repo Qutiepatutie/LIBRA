@@ -48,7 +48,8 @@ export default function BookInfos({ bookDetails, details, handleChange, isEdit }
                         value={bookDetails.description}
                         onChange={handleChange}
                         readOnly={!isEdit}
-                        className={styles.edit}
+                        className={isEdit ? styles.edit : styles.noEdit}
+                        // style={{outline: "none"}}
                     />
                 ) : (
                     <div className={styles.noEdit}>

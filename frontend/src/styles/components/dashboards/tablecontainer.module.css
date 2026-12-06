@@ -11,51 +11,68 @@
     height: 100%;
 
     overflow-x: auto;
-    padding: 0 1em;
 
     & > .empty {
         position: absolute;
-        top: 50%;
+        top: 40%;
         left: 50%;
         transform: translateX(-50%);
         font-size: 3em;
         color: lightgrey;
     }
     
-    & > table {
+    & > .table {
         table-layout: fixed;
         border-collapse: collapse;
         width: 100%;
         min-width: 600px;
         
         font-variant-numeric: tabular-nums;
+        
+        & th:first-child,
+        & td:first-child {
+            width: 40px;
+        } 
 
         & > thead {
             position: sticky;
+            top: 0;
+            z-index: 2;
+            height: 2.5em;
             text-align: center;
-            background-color: #E8E9E2;
-            
-
-            &::after {
-                position: absolute;
-                content: "";
-                width: 100%;
-                height: 100%;
-                bottom: 0;
-                left: 50%;
-                transform: translateX(-50%);
-                border-bottom: 2px solid var(--primary-color);
-            }
+            background-color: var(--primary-color);
+            color: white;
 
             & > tr > .title {
                 text-align: left;
                 padding-left: 0.5em;
             }
-
         }
 
         & > tbody > tr > td {
             text-align: center;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-wrap: nowrap;
+
+            &:first-child {
+                position: relative;
+                isolation: isolate;
+                color: white;
+                
+                &::after {
+                    position: absolute;
+                    content: "";
+            
+                    height: 100%;
+                    width: 100%;
+                    left: 0;
+                    top: 0;
+                    z-index: -1;
+            
+                    background-color: var(--primary-color);
+                }
+            }
             
             &.title {
                 text-align: left;
@@ -66,9 +83,8 @@
 }
 
 @media (hover: hover) {
-    .tableContainer > table > tbody > tr:hover {
-        background-color: var(--primary-color) !important;
-        color: white;
+    .tableContainer > .table > tbody > tr:hover {
+        background-color: lightgrey;
     }
 }
 
