@@ -62,8 +62,6 @@ export function useAddBook() {
         try {
             const resp = await addBookUtil(data, coverImage);
             setToastMessage(resp.message);
-            console.log(data);
-            console.log(resp.errors);
 
             return resp;
             
