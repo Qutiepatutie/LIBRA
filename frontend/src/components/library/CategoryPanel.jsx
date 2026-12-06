@@ -40,9 +40,16 @@ export default function CategoryPanel({ categories, books, setActiveCategory, se
             >
                 <div className={styles.categoryHeader}>
                     <p className={styles.header}>
-                        <span className={styles.code}>{code}</span>
-                        <span className={styles.divider}> | </span>
-                        <span className={styles.label}>{label}</span>
+                        {code === "Thesis"
+                            ? (
+                                <span className={styles.code}>{code}</span>
+                            ): (
+                                <>
+                                    <span className={styles.code}>{code}</span>
+                                    <span className={styles.divider}> | </span>
+                                    <span className={styles.label}>{label}</span>
+                                </>
+                        )}
                     </p>
                 </div>
 
@@ -63,7 +70,6 @@ export default function CategoryPanel({ categories, books, setActiveCategory, se
                                 />
                             )
                         }))
-
                     }
 
                     {/*FOR TESTING */}

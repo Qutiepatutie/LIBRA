@@ -22,13 +22,6 @@
         & > p:first-child {
             font-size: clamp(1.5em, 2.5vw, 3em);
             font-weight: 600;
-
-            display: -webkit-box;
-            -webkit-box-orient: vertical;
-            -webkit-line-clamp: 2;
-            line-clamp: 2;
-            overflow: hidden;
-            overflow-wrap: anywhere;
         }
     
         & > p:last-child {

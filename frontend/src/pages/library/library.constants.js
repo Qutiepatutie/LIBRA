@@ -9,6 +9,7 @@ export const categories = [
     { code: "700", label: "Arts & Recreation" },
     { code: "800", label: "Literature" },
     { code: "900", label: "History & Geography" },
+    { code: "Thesis", label: "Thesis"}
 ]
 
 export const initialFilters = {

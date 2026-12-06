@@ -54,9 +54,16 @@ export default function ExpandedCategory({ showCategory, setShowCategory, catego
                 }}>
                 <div className={styles.header}>
                     <p className={styles.headerTitle}>
-                        <span className={styles.code}>{activeCategory}</span>
-                        <span className={styles.divider}> | </span>
-                        <span className={styles.title}>{headerTitle}</span>
+                        {activeCategory === "Thesis"
+                            ? (
+                                <span className={styles.code}>{activeCategory}</span>
+                            ): (
+                                <>
+                                    <span className={styles.code}>{activeCategory}</span>
+                                    <span className={styles.divider}> | </span>
+                                    <span className={styles.title}>{headerTitle}</span>
+                                </>
+                        )}
                     </p>
                     <div className={styles.close} onClick={() => setShowCategory(false)}>
                         <img src={close}/>
