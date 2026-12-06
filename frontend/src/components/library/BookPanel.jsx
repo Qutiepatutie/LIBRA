@@ -15,7 +15,10 @@ export default function BookPanel({ setActiveBook, setShowBook, status = null, b
             key={key}
         >
             <div className={styles.cover}>
-                <img src={book?.cover_url} />
+                {book?.cover_url
+                    ? <img src={book.cover_url} />
+                    : <div className={styles.noCover}><p>No Cover</p></div>
+                }
                 {status && 
                     <div className={styles.detailsPill}>
                         <p>Tap for details</p>

@@ -9,7 +9,7 @@ export const initialFormValues = {
     accession_number: "",
     year_published: "",
     pages: "",
-    item_type: "",
+    item_type: "book",
     tags: [],
     classification: "",
     call_number: "",
@@ -46,3 +46,6 @@ export const initialFormErrors = {
     call_number: false,
     item_type: false,
 }
+
+// Theses have no ISBN and carry the librarian's own call number, so these are hidden and not required.
+export const thesisHiddenFields = ["isbn", "classification"];

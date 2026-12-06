@@ -31,6 +31,21 @@
         border-radius: 5px;
     }
 
+    & > .noCover {
+        height: 100%;
+        width: 100%;
+        border-radius: 5px;
+
+        display: flex;
+        justify-content: center;
+        align-items: center;
+
+        background-color: var(--secondary-color);
+        color: var(--primary-color);
+        font-size: clamp(0.5em, 1vw, 0.8em);
+        font-weight: 600;
+    }
+
     & > .info {
         position: absolute;
         width: 100%;

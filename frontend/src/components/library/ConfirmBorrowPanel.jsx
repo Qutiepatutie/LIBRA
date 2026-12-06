@@ -7,7 +7,10 @@ export default function ConfirmBorrowPanel({ showConfirm, setShowConfirm, currBo
         <div className={showConfirm ? styles.backdrop : styles.hidden} onClick={() => setShowConfirm(false)}>
             <div className={styles.panel} onClick={(e) => e.stopPropagation()}>
                 <p className={styles.header}>Are you sure you want to borrow this book?</p>
-                <img className={styles.cover} src={currBook.cover_url}/>
+                {currBook.cover_url
+                    ? <img className={styles.cover} src={currBook.cover_url}/>
+                    : <div className={`${styles.cover} ${styles.noCover}`}>No Cover</div>
+                }
                 <div className={styles.details}>
                     <p><span>TITLE:</span><span>{currBook.title}</span></p>
                     <p><span>AUTHOR:</span><span>{currBook.author}</span></p>
