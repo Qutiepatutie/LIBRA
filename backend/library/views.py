@@ -16,8 +16,8 @@ from rest_framework import status
 from rest_framework.exceptions import NotFound
 from rest_framework.pagination import PageNumberPagination
 
-from .models import BookCopy, Books, BorrowRecords, UserProfile, RoomReservation, StatusChoices, ItemType
-from .serializers import AllBorrowRecordSerializer, UserBorrowRecordSerializer, BooksSerializer, AddBooksSerializer, RoomReservationSerializer
+from .models import BookCopy, Books, BorrowRecords, UserProfile, RoomReservation, AttendanceRecords, StatusChoices, ItemType
+from .serializers import AllBorrowRecordSerializer, UserBorrowRecordSerializer, BooksSerializer, AddBooksSerializer, RoomReservationSerializer, AttendanceSerializer
 from .serializers import CopyFieldsSerializer, CopyRefSerializer, CopySerializer
 from .serializers import DashboardLoanSerializer, DashboardPageQuerySerializer, CirculationQuerySerializer, BorrowersQuerySerializer
 from .copies import HOLD_STATUSES, assign_copy, available_copies, catalog_books, next_copy_number, with_availability
@@ -699,6 +699,29 @@ def get_all_reserved_rooms(request):
         "data": serializer.data
     }, status=status.HTTP_200_OK)
 
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def record_attendance(request):
+    id_number = request.data.get("id_number");
+
+    if not id_number:
+        return Response({
+            "message": "ID Number is required"
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    user = UserProfile.objects.filter(id_number=id_number).first()
+
+    if user:
+        attendance = AttendanceRecords.objects.create(user=user)
+    else:
+        attendance = AttendanceRecords.objects.create(guest_id=id_number)
+
+    serializer = AttendanceSerializer(attendance)
+
+    return Response({
+        "message": "Attendance recorded",
+        "data": serializer.data,
+    }, status=status.HTTP_201_CREATED)
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated, IsAdminRole])

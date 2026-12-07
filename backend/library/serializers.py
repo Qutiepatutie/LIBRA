@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
-from .models import BookCopy, Books, BorrowRecords, RoomReservation, ItemType
+from .models import BookCopy, Books, BorrowRecords, RoomReservation, AttendanceRecords, ItemType
 from .copies import available_copies
 from accounts.models import EducationLevel
 from accounts.serializers import UserProfileSerializer, UserLoginSerializer
@@ -161,6 +161,18 @@ class RoomReservationSerializer(serializers.ModelSerializer):
             "status",
             "created_at",
             "updated_at"
+        ]
+
+class AttendanceSerializer(serializers.ModelSerializer):
+    user = UserProfileSerializer(read_only=True)
+
+    class Meta:
+        model = AttendanceRecords
+        fields = [
+            "user",
+            "guest_id",
+            "time",
+            "date",
         ]
 
 class DashboardLoanSerializer(serializers.ModelSerializer):

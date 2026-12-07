@@ -22,6 +22,7 @@ urlpatterns =[
     path('cancelReservedRoom/', views.cancel_reserved_room, name='cancel_reserved_room'),
     path('getAllReservedRooms/', views.get_all_reserved_rooms, name='get_all_reserved_rooms'),
     path('getUserReservedRooms/', views.get_user_reserved_rooms, name='get_user_reserved_rooms'),
+    path('recordAttendance/',views.record_attendance, name='record_attendance'),
     path('getCirculationDashboard/', views.get_circulation_dashboard, name='get_circulation_dashboard'),
     path('getInventoryDashboard/', views.get_inventory_dashboard, name='get_inventory_dashboard'),
     path('getBorrowersDashboard/', views.get_borrowers_dashboard, name='get_borrowers_dashboard'),

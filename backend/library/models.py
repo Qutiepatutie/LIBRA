@@ -272,6 +272,25 @@ class RoomReservation(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at= models.DateTimeField(auto_now=True)
 
+class AttendanceRecords(models.Model):
+    user = models.ForeignKey(
+        UserProfile,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True
+    );
+
+    guest_id = models.CharField(
+        max_length=11,
+        null=True,
+        blank=True
+    )
+
+    time = models.TimeField(auto_now_add=True)
+    date = models.DateField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'attendance_records'
 
 
 def effective_academic_terms(terms, year_level):
