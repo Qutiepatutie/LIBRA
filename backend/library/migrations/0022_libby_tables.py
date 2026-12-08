@@ -30,7 +30,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('accounts', '0002_userprofile_education_level_userprofile_year_level'),
-        ('library', '0019_libby_search'),
+        ('library', '0021_libby_search'),
     ]
 
     operations = [

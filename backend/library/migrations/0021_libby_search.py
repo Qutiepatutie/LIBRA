@@ -7,7 +7,7 @@ class Migration(migrations.Migration):
     ALTER COLUMN ... TYPE on them (e.g. a max_length change) until search_tsv is dropped and re-added."""
 
     dependencies = [
-        ('library', '0018_libby_extensions'),
+        ('library', '0020_libby_extensions'),
     ]
 
     operations = [

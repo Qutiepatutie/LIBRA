@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
     """
 
     dependencies = [
-        ('library', '0017_bookrecommendation'),
+        ('library', '0019_attendancerecords'),
     ]
 
     operations = [

@@ -102,7 +102,7 @@ class SchemaTests(TestCase):
                     cursor.execute("RESET ROLE")
 
     def test_revoke_block_strips_api_role_grants(self):
-        migration = importlib.import_module("library.migrations.0020_libby_tables")
+        migration = importlib.import_module("library.migrations.0022_libby_tables")
         sequences = [f"{t}_id_seq" for t in LIBBY_TABLES]
         with connection.cursor() as cursor:
             cursor.execute(CREATE_API_ROLES)  # rolled back with the test transaction, like the grants
@@ -123,7 +123,7 @@ class SchemaTests(TestCase):
                     self.assertIs(cursor.fetchone()[0], False, (role, sequence))
 
     def test_revoke_block_noop_without_roles(self):
-        migration = importlib.import_module("library.migrations.0020_libby_tables")
+        migration = importlib.import_module("library.migrations.0022_libby_tables")
         with connection.cursor() as cursor:
             cursor.execute("SELECT count(*) FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")
             if cursor.fetchone()[0]:
@@ -134,7 +134,7 @@ class SchemaTests(TestCase):
         from django.core.management import call_command
         from io import StringIO
 
-        for name in ("0019", "0020"):
+        for name in ("0021_libby_search", "0022_libby_tables"):
             for backwards in (False, True):
                 with self.subTest(migration=name, backwards=backwards):
                     out = StringIO()
@@ -144,7 +144,7 @@ class SchemaTests(TestCase):
                     self.assertEqual(statements[0], "SET LOCAL lock_timeout = '5s';")
 
     def test_extension_migration_reverse_is_noop(self):
-        module = importlib.import_module("library.migrations.0018_libby_extensions")
+        module = importlib.import_module("library.migrations.0020_libby_extensions")
         ops = module.Migration.operations
         self.assertEqual(len(ops), 1)
         self.assertIsInstance(ops[0], migrations.RunSQL)
