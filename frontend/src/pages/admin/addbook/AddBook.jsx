@@ -13,11 +13,18 @@ import { categories } from "../../library/library.constants.js"
 import { 
     initialFormValues,
     initialFormErrors,
-    labelToName
+    labelToName,
+    thesisHiddenFields
 } from "./addbook.constants.js"
 import { generateCallNumber } from "./addbook.util.js"
 
 import { useAddBook } from "./useAddBook.js"
+
+const isThesisType = (itemType) => itemType === "thesis";
+
+const getRequiredFields = (itemType) => Object.keys(initialFormErrors).filter(field => (
+    !isThesisType(itemType) || !thesisHiddenFields.includes(field)
+));
 
 export default function AddBook() {
 
@@ -31,6 +38,8 @@ export default function AddBook() {
         autofill,
         addBook,
     } = useAddBook();
+
+    const isThesis = isThesisType(bookData.item_type);
 
     const [valueErrors, setValueErrors] = useState(initialFormErrors);
     const [autofilled, setAutofilled] = useState(false);
@@ -51,11 +60,13 @@ export default function AddBook() {
     useEffect(() => {
         if(!autofilled) return;
 
+        const required = getRequiredFields(bookData.item_type);
+
         setValueErrors(prev => {
             const next = { ...prev };
 
-            for(const key in prev) {
-                next[key] = !String(bookData[key] ?? "").trim();
+            for(const key in initialFormErrors) {
+                next[key] = required.includes(key) && !String(bookData[key] ?? "").trim();
             }
             return next;
         });
@@ -79,12 +90,34 @@ export default function AddBook() {
     }, [coverPreview]);
 
     const handleChange = (field, value) => {
-        setValueErrors(prev => ({ ...prev, [field] : false}));
+        const switchingType = field === "item_type" && value !== bookData.item_type;
+
+        setValueErrors(prev => {
+            const next = { ...prev, [field] : false };
+
+            if (switchingType) {
+                [...thesisHiddenFields, "call_number"].forEach(key => next[key] = false);
+            }
+            return next;
+        });
+
+        // Autofill is a book-only (ISBN) flow; leaving it on would flag fields while entering a thesis.
+        if (switchingType && isThesisType(value)) setAutofilled(false);
+
         setBookData(prev => {
+            
             const updated = {
                 ...prev,
                 [field]: value
             };
+
+            if (isThesisType(updated.item_type)) {
+                // Theses use the librarian's own call number, typed as-is; drop the generated one on switch.
+                if (field === "item_type" && !isThesisType(prev.item_type)) {
+                    updated.call_number = "";
+                }
+                return updated;
+            }
 
             updated.call_number = generateCallNumber(
                 updated.classification.substring(0, 3),
@@ -117,11 +150,12 @@ export default function AddBook() {
         if (isSubmitting) return;
 
         const fields = Object.keys(initialFormErrors);
+        const required = getRequiredFields(bookData.item_type);
 
         const empty = Object.fromEntries(
             Object.keys(initialFormErrors).map(field => [
                 field,
-                !String(bookData[field] ?? "").trim()
+                required.includes(field) && !String(bookData[field] ?? "").trim()
             ])
         );
 
@@ -139,20 +173,37 @@ export default function AddBook() {
 
         console.log(empty);
 
-        if(Object.values(empty).some(Boolean)) return;
+        if(Object.values(empty).some(Boolean)) {
+            setToastMessage("Please fill in all required fields");
+            notify();
+            return;
+        }
         console.log("Book Added");
 
-        if(!bookData.cover_url && !coverImage) {
+        if(!isThesis && !bookData.cover_url && !coverImage) {
             setToastMessage("Invalid Book");
             notify();
             return;
         }
 
-        const resp = await addBook(bookData, coverImage);
+        // Theses: no ISBN or classification, the typed call number as-is, and an absent cover stays absent.
+        const payload = isThesis
+            ? {
+                ...bookData,
+                isbn: "",
+                classification: "",
+                call_number: bookData.call_number.trim(),
+                cover_url: bookData.cover_url || null,
+            }
+            : bookData;
+
+        const resp = await addBook(payload, coverImage);
         notify();
 
         if (resp.status === 201 || resp.status === 200) {
             handleClear();
+            // Keep the item type so several theses can be entered in a row.
+            setBookData(prev => ({ ...prev, item_type: payload.item_type }));
         }
         // setBookData(prev => ({
         //     ...prev,
@@ -166,6 +217,8 @@ export default function AddBook() {
     }
 
     const handleAutofill = () => {
+        if (isThesis) return;
+
         let isbn = bookData.isbn.trim();
 
         if(isbn.includes("-")) {
@@ -272,6 +325,22 @@ export default function AddBook() {
                                     disabled: isSubmitting || isAutofilling
                                 }
     
+                                // Keep an empty cell so the other fields don't shift when the item type changes.
+                                if(isThesis && thesisHiddenFields.includes(name)) {
+                                    return <div key={name} />;
+                                }
+
+                                if(label === "Call_Number" && isThesis) {
+                                    return (
+                                        <TextInput
+                                            key={name}
+                                            {...props}
+                                            max={50}
+                                            placeholder="e.g. TH 615 E1a 2025"
+                                        />
+                                    )
+                                }
+    
                                 if(label === "ISBN") {
                                     return (
                                         <TextInput 
@@ -285,17 +354,23 @@ export default function AddBook() {
                                 if(label === "Description") {
                                     return (
                                         <div key={name} className={styles.descriptionWrapper}>
-                                            <DescriptionInput {...props} rows="15" />
+                                            <DescriptionInput {...props} rows="10" />
                                         </div>
                                     );
                                 }
     
-                                if(label === "Classification") {
+                                if(label === "Classification" || label === "Item_Type") {
                                     return (
                                         <Selector
                                             key={name}
                                             {...props}
-                                            options={categories}
+                                            options={label === "Classification"
+                                                ? categories
+                                                : [
+                                                    { label: "Book", value: "book" },
+                                                    { label: "Thesis", value: "thesis" }
+                                                ]
+                                            }
                                         />
                                     )
                                 }

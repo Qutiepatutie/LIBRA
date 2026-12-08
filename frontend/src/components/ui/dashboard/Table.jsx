@@ -20,7 +20,7 @@ export default function Table({ data = [] }) {
             !["Due", "Overdue"].includes(borrower.book.status)
         );
 
-    const dueBooks = 
+    const dueBooks =
         borrowedBooks.filter(book => book.status === "Due" || book.status === "Overdue");
     
     const tableTitles = isUserDashboard
@@ -30,7 +30,7 @@ export default function Table({ data = [] }) {
             :historyTable
     
     const checkDate = (date) => {
-        return date ? date : "Cancelled";
+        return date ? date : "----";
     };
     
     const content = () => {
@@ -38,7 +38,8 @@ export default function Table({ data = [] }) {
             return (
                 dueBooks.map((book, index) => (
                     <tr key={index}>
-                        <td>{book.book.title}</td>
+                        <td>{index}</td>
+                        <td className={styles.title}>{book.book.title}</td>
                         <td>{book.borrow_date.slice(0, 10)}</td>
                         <td>{book.due_date}</td>
                         <td>{book.status}</td>
@@ -51,11 +52,12 @@ export default function Table({ data = [] }) {
             return (
                 borrowHistory.map((book, index) => (
                     <tr key={index}>
-                        <td>{book.book.title}</td>
+                        <td>{index}</td>
+                        <td className={styles.title}>{book.book.title}</td>
                         <td>{checkDate(book.borrow_date?.slice(0, 10))}</td>
                         <td>{checkDate(book.due_date)}</td>
-                        <td>{book.return_date}</td>
-                        <td>--</td>{/* TEMPORARY */}
+                        <td>{checkDate(book.return_date)}</td>
+                        <td>₱0</td>{/* TEMPORARY */}
                     </tr>
                 ))
             )
@@ -63,10 +65,11 @@ export default function Table({ data = [] }) {
 
         if (pathname.endsWith("/inventory")) {
             return (
-                data?.map((book) => (
+                data?.map((book, index) => (
                     <tr key={book.load_id}>
+                        <td>{index}</td>
                         <td>{book.borrower_id}</td>
-                        <td>{book.title}</td>
+                        <td className={styles.title}>{book.title}</td>
                         <td>{book.due_date}</td>
                         <td>{book.days_overdue}</td>
                     </tr>                
@@ -77,20 +80,28 @@ export default function Table({ data = [] }) {
     
     return (
         <div className={styles.container}>
-            {isUserDashboard && (
+            {/* {isUserDashboard && (
                 <div className={styles.header} >
                     <p>Borrowed Books Reminder</p>
                 </div>
-            )}
+            )}*/}
             <div className={styles.tableContainer}>
                 {content().length === 0
                     ? <p className={styles.empty}>No Record Found</p>
                     : (
-                        <table>
+                        <table className={styles.table}>
                             <thead>
                                 <tr>
+                                    <th></th>
                                     {tableTitles.map(title => (
-                                        <th key={title}>{title}</th>
+                                        <th
+                                            key={title}
+                                            className={title === "Title"
+                                                ? styles.title
+                                                : ""
+                                            }
+                                        >
+                                            {title}</th>
                                     ))}
                                 </tr>
                             </thead>

@@ -55,7 +55,7 @@
     &:nth-child(4) { grid-area: fine; }
     &:nth-child(5) { grid-area: line; aspect-ratio: 1;}
     &:nth-child(6) { grid-area: bar; aspect-ratio: 1;}
-    &:nth-child(7) { grid-area: table; }
+    &:nth-child(7) { grid-area: table; padding: 0; overflow: hidden}
 }
 
 @media (max-width: 600px) {

@@ -19,9 +19,15 @@ export function useLibraryBooks() {
 
         fetchedBooks.data.map((book) => {
             const callNumber = book.call_number.substring(0,3).trim();
+            const type = book.item_type.charAt(0).toUpperCase()
+                + book.item_type.substring(1);
 
             if(bookData[callNumber]){
                 bookData[callNumber].push(book);
+            };
+            
+            if(bookData[type]){
+                bookData[type].push(book);
             };
         });
 

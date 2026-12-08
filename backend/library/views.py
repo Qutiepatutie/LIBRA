@@ -16,8 +16,8 @@ from rest_framework import status
 from rest_framework.exceptions import NotFound
 from rest_framework.pagination import PageNumberPagination
 
-from .models import BookCopy, Books, BorrowRecords, UserProfile, RoomReservation, StatusChoices, ItemType
-from .serializers import AllBorrowRecordSerializer, UserBorrowRecordSerializer, BooksSerializer, AddBooksSerializer, RoomReservationSerializer
+from .models import BookCopy, Books, BorrowRecords, UserProfile, RoomReservation, AttendanceRecords, StatusChoices, ItemType
+from .serializers import AllBorrowRecordSerializer, UserBorrowRecordSerializer, BooksSerializer, AddBooksSerializer, RoomReservationSerializer, AttendanceSerializer
 from .serializers import CopyFieldsSerializer, CopyRefSerializer, CopySerializer
 from .serializers import DashboardLoanSerializer, DashboardPageQuerySerializer, CirculationQuerySerializer, BorrowersQuerySerializer
 from .copies import HOLD_STATUSES, assign_copy, available_copies, catalog_books, next_copy_number, with_availability
@@ -374,13 +374,37 @@ def borrow_book(request):
         "loan_id": loan.pk,
         "copy": CopyRefSerializer(copy).data,
     }, status=status.HTTP_200_OK)
+    
+def update_borrow_status():
+    now = timezone.localdate()
 
-@api_view(["POST"])
+    BorrowRecords.objects.filter(
+        status=StatusChoices.ACTIVE,
+        due_date=now,
+        return_date__isnull=True
+    ).update(
+        status=StatusChoices.DUE,
+    )
+    
+    BorrowRecords.objects.filter(
+        status__in=[
+            StatusChoices.ACTIVE,
+            StatusChoices.DUE
+        ],
+        due_date__lt=now,
+        return_date__isnull=True
+    ).update(
+        status=StatusChoices.OVERDUE,
+    )
+
+@api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def get_user_borrowed_books(request):
     user, error = _borrower_profile(request, "id", "You can only view your own loans")
     if error:
         return error
+        
+    update_borrow_status()
 
     borrowed_books = BorrowRecords.objects.filter(user=user, return_date__isnull=True).select_related("copy__book")
     serializer = UserBorrowRecordSerializer(borrowed_books, many=True)
@@ -390,6 +414,8 @@ def get_user_borrowed_books(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def get_all_borrowed_books(request):
+    update_borrow_status()
+    
     records = BorrowRecords.objects.filter(user__user__isnull=False).select_related("user__user", "copy__book")
     if not _is_admin(request):
         # Students see only their own loans; an account with no profile has none.
@@ -673,6 +699,29 @@ def get_all_reserved_rooms(request):
         "data": serializer.data
     }, status=status.HTTP_200_OK)
 
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def record_attendance(request):
+    id_number = request.data.get("id_number");
+
+    if not id_number:
+        return Response({
+            "message": "ID Number is required"
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    user = UserProfile.objects.filter(id_number=id_number).first()
+
+    if user:
+        attendance = AttendanceRecords.objects.create(user=user)
+    else:
+        attendance = AttendanceRecords.objects.create(guest_id=id_number)
+
+    serializer = AttendanceSerializer(attendance)
+
+    return Response({
+        "message": "Attendance recorded",
+        "data": serializer.data,
+    }, status=status.HTTP_201_CREATED)
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated, IsAdminRole])

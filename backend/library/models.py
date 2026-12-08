@@ -53,7 +53,7 @@ class Books(models.Model):
     # title/author feed the generated books.search_tsv column (migration 0019); changing their type
     # needs that column dropped and re-added in the same migration.
     title = models.CharField(
-        max_length=200
+        max_length=300
     )
 
     author = models.CharField(
@@ -283,6 +283,25 @@ class RoomReservation(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at= models.DateTimeField(auto_now=True)
 
+class AttendanceRecords(models.Model):
+    user = models.ForeignKey(
+        UserProfile,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True
+    );
+
+    guest_id = models.CharField(
+        max_length=11,
+        null=True,
+        blank=True
+    )
+
+    time = models.TimeField(auto_now_add=True)
+    date = models.DateField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'attendance_records'
 
 
 def effective_academic_terms(terms, year_level):

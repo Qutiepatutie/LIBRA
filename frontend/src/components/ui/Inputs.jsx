@@ -47,20 +47,25 @@ export function Selector({ placeholder="",value="", options, name="", label="", 
         <div className={styles.selector}>
             {label && <label htmlFor={name}>{label}</label>}
             <select
-                style={{ height: height, border: `${border ? "" : "none"}` }}
+                style={{ height: height}}
                 name={name}
                 onChange={onChange}
                 value={value}
-                className={isEmpty ? styles.empty : ""}
+                className={`${isEmpty ? styles.empty : ""} ${border ? "" : styles.noBorder}`}
                 disabled={disabled}
             >
                 <option hidden>{placeholder}</option>
                 {options?.map((option, index) => {
-                    const isObject = typeof option === "object";
+                    const isObject = typeof option === "object" && option !== null;
 
-                    const optionCode = isObject ? option.code : option;
+                    const optionCode = isObject
+                        ? option.code ?? option.value
+                        : option
+                    
                     const optionLabel = isObject
-                        ? `${option.code} - ${option.label}`
+                        ? option.code
+                            ? `${option.code} - ${option.label}`
+                            : option.label
                         : option;
 
                     return (
@@ -76,23 +81,21 @@ export function PasswordInput({ placeholder="", value="", name="", onChange, isE
     const [showPass, setShowPass] = useState(false);
 
     return (
-        <div className={styles.formInputPass}>
-            <div className={`${styles.passContainer} ${isEmpty ? styles.empty : ""}`}>
-                <input
-                    type={showPass ? "text" : "password"}
-                    name={name}
-                    value={value}
-                    placeholder={placeholder}
-                    onChange={onChange}
+        <div className={`${styles.passContainer} ${isEmpty ? styles.empty : ""}`}>
+            <input
+                type={showPass ? "text" : "password"}
+                name={name}
+                value={value}
+                placeholder={placeholder}
+                onChange={onChange}
+            />
+            
+            <div className={styles.iconContainer}>
+                <img
+                    src={showPass ? openBook : closedBook}
+                    onClick={() => setShowPass(!showPass)}
                 />
-                
-                <div className={styles.iconContainer}>
-                    <img
-                        src={showPass ? openBook : closedBook}
-                        onClick={() => setShowPass(!showPass)}
-                    />
-                </div> 
-            </div>
+            </div> 
         </div>
     )
 }

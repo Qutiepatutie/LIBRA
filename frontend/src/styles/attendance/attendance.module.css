@@ -64,6 +64,10 @@
             display: flex;
             align-items: center;
             justify-content: center;
+
+            &.loading {
+                opacity: 50%;
+            }
             
             &::before,
             &::after {
@@ -125,6 +129,10 @@
                     border-radius: 5px;
                     
                     background-color: var(--secondary-color);
+
+                    &:disabled {
+                        opacity: 50%;
+                    }
                 }
                 
                 & > .button {
@@ -137,10 +145,35 @@
 
             & > .message {
                 text-align: center;
-                color: #cc0000;
+                color: rgba(0,0,0,0.65);
+                
+                &.error {
+                    color: #cc0000;
+                    
+                    &.hidden {
+                        visibility: hidden;
+                    }
+                }
 
-                &.hidden {
-                    visibility: hidden;
+                &.register {
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 0.5em;
+
+                    & > .qrContainer {
+                        flex-shrink: 0;
+                        height: 3em;
+                        width: 3em;
+                        padding: 0.2em;
+                        background-color: white;
+                        border-radius: 5px;
+                    }
+
+                    & > .text {
+                        flex: 1;
+                        text-align: left;
+                    }
                 }
             }
         }

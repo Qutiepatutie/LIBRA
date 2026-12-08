@@ -18,7 +18,10 @@ export async function addBook(data, coverImage){
 
         Object.entries(data).forEach(([key, value]) => {
             if (value !== null && value !== undefined) {
-                if (Array.isArray(value) || typeof value === "object") {
+                if (key === "tags" && typeof value === "string") {
+                    const tags = value.split(",").map(t => t.trim()).filter(Boolean);
+                    formData.append(key, JSON.stringify(tags));
+                } else if (Array.isArray(value) || typeof value === "object") {
                     formData.append(key, JSON.stringify(value));
                 } else {
                     formData.append(key, value);
@@ -99,6 +102,16 @@ export async function removeBook(data){
 export async function getAllBorrowers() {
     try {
         const resp = await authFetch(`${API_URL}/getAllBorrowedBooks/`);
+
+        return await returnData(resp);
+    } catch {
+        return ({"status": 500, "message":"Connection to Server Failed"});
+    }
+}
+
+export async function getUserBorrowedBooks() {
+    try {
+        const resp = await authFetch(`${API_URL}/getUserBorrowedBooks/`);
 
         return await returnData(resp);
     } catch {

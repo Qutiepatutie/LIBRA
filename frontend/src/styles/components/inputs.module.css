@@ -4,7 +4,7 @@ textarea,
 select {
     width: 100%;
     height: 2em;
-    border-radius: 7px;
+    border-radius: 5px;
     border: none;
     font-size: clamp(0.8em, 1vw, 2em);
     padding-left: 0.5em;
@@ -73,7 +73,7 @@ textarea {
     width: 100%;
     height: auto;
     padding: 0.5em;
-    font-size: 1em;
+    font-size: clamp(0.8em, 1vw, 2em);
     box-sizing: border-box;
     resize: none;
 }
@@ -95,10 +95,8 @@ select {
 }
 
 .formInput input,
-.descriptionInput textarea,
-.selector select {
-    border: 2px solid #969891;
-    outline: 2px solid transparent;
+.descriptionInput textarea {
+    outline: 2px solid #969891;
 }
 
 label:not(.rememberMe) {
@@ -123,7 +121,6 @@ label:not(.rememberMe) {
 
 .formInput input:focus,
 .descriptionInput textarea:focus,
-.selector select:focus,
 .passContainer:focus-within,
 .searchContainer:focus-within {
     outline: 2px solid var(--primary-color);
@@ -137,7 +134,7 @@ label:not(.rememberMe) {
 
     background-color: #E8E9E2;
     border: none;
-    border-radius: 7px;
+    border-radius: 5px;
 
     outline: 2px solid #969891;
     transition: outline 0.25s;
@@ -147,10 +144,17 @@ label:not(.rememberMe) {
     }
 }
 
+.selector select:not(.noBorder) {
+    outline: 2px solid #969891;
+}
+
+.selector select:not(.noBorder):focus {
+    outline: 2px solid var(--primary-color);
+}
+
 .searchContainer {
-    border-radius: clamp(5px, 1vw, 10px);
+    border-radius: 5px;
     outline-color: transparent;
-    /*background-color: aqua;*/
 }
 
 .passContainer img,
@@ -161,9 +165,12 @@ label:not(.rememberMe) {
     cursor: pointer;
 }
 
+.searchContainer img {
+    margin-right: 0.5em;
+}
+
 .searchContainer,
 .passContainer {
-
     & > .iconContainer{
         position: absolute;
         display: flex;
@@ -173,19 +180,8 @@ label:not(.rememberMe) {
         height: 100%;
         aspect-ratio: 1;
         /*background-color: antiquewhite;*/
-        
     }
 }
-
-.searchContainer img {
-    margin-right: 0.5em;
-    /*margin-left: clamp(0.7em, 1vw, 2em);*/
-}
-
-/*.passContainer input {
-    width: calc(100% - 1.5em);
-    background-color: transparent;
-}*/
 
 .empty {
     outline: 2px solid #BA1A1A !important;

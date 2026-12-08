@@ -36,7 +36,10 @@ export default function Details({ setShowDetails, book, userBorrowedBooks, setUs
 
                 <div className={styles.coverContainer}>
                     <div className={styles.cover}>
-                        <img src={book?.cover_url} />
+                        {book?.cover_url
+                            ? <img src={book.cover_url} />
+                            : <div className={styles.noCover}>No Cover</div>
+                        }
                     </div>
                 </div>
                 <div className={styles.bookDetails}>

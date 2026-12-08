@@ -1,4 +1,4 @@
-import styles from "../../../styles/adminPages/history/books.module.css"
+import styles from "../../../styles/adminPages/history.module.css"
 
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
@@ -106,7 +106,7 @@ export default function History() {
                 >
                     {!isRecordFound
                     ?   <h1 className={styles.noRecord}>No Records Found</h1>
-                    :   <table>
+                    :   <table className={styles.historyTable}>
                             <colgroup>
                                 <col />
                                 <col />

@@ -3,99 +3,144 @@
     width: 100%;
 
     display: grid;
-    grid-template-rows: 1fr 3fr 1fr;
+    grid-template-rows: auto minmax(250px, 1fr) auto;
     row-gap: clamp(0.5em, 1vw, 1em);
 }
 
 .header {
-    cursor: default;
     display: flex;
     flex-direction: column;
-    padding: 0.5em;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    gap: 0.5em;
+    min-height: 0;
 
-    & > p:first-child {
-        font-size: clamp(1.5em, 2.5vw, 3em);
-        font-weight: 600;
+    & > .title {
+        cursor: default;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        
+        & > p:first-child {
+            font-size: clamp(1.5em, 2.5vw, 3em);
+            font-weight: 600;
+        }
+    
+        & > p:last-child {
+            opacity: 50%;
+            font-size: clamp(1em, 1.5vw, 2em);
+            
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+            & > span {
+                font-weight: 600;
+            }
+        }
     }
 
-    & > p:last-child {
-        opacity: 50%;
-        font-size: clamp(1em, 1.5vw, 2em);
-        & > span {
+    & > .tagsContainer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5em;
+        
+        font-size: clamp(0.8em, 1vw, 2em);
+
+        & > .label {
+            font-size: clamp(0.7em, 0.8vw, 1em);
+            opacity: 50%;
             font-weight: 600;
+        }
+        
+        & > .tagList {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5em;
+            
+            & > .tag {
+                padding: 0.2em 0.5em;
+                background-color: var(--primary-color);
+                color: white;
+                border-radius: 10px;
+                overflow-wrap: anywhere;
+                max-width: 100%;
+            }
+    
+        }
+        
+        & > .seeMore {
+            border: none;
+            outline: none;
+            background-color: transparent;
+            font-size: clamp(1em, 1vw, 2em);
+            color: var(--primary-color);
         }
     }
 }
 
 .description {
     min-height: 0;
-    height: 100%;
+    max-height: 450px;
+    overflow: visible;
     border-bottom: 2px solid var(--primary-color);
-}
-
-.description > textarea {
-    height: 95%;
-    width: 100%;
-    font-family: inherit;
-    background-color: white;
-    border-radius: 0px;
-    padding: 0.5em;
-    margin-top: 0.5em;
-    overflow-x: auto;
-    font-size: clamp(0.8em, 1vw, 2em);
-
-    &.edit {
+    
+    & > .edit,
+    & > .noEdit{
+        height: 95%;
+        width: 100%;
+        font-family: inherit;
+        background-color: white;
+        border-radius: 0px;
+        padding: 0.5em;
+        margin-top: 0.5em;
+        overflow-x: auto;
+        font-size: clamp(0.8em, 1vw, 2em);
+        
+    }
+    
+    & > .edit {
+        overflow-y: auto;
         border-left: 1px solid var(--primary-color);
+    }
+    & > .noEdit {
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+        user-select: none;
+        caret-color: transparent;
     }
 }
 
 .details {
-    flex: 0.5;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: repeat(3, auto);
-    grid-template-areas: 
-        "tags isbn"
-        "publisher pages"
-        "year-published call-number";
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-content: center;
     gap: clamp(0.2em, 1vw, 2em);
 
-    font-size: clamp(0.8em, 1.2vw, 2em);
-
+    font-size: clamp(0.8em, 1vw, 2em);
 
     & > p {
         display:flex;
+        align-items: center;
         width: 100%;
-        font-size: 1em;
+        min-width: 0;
         white-space: nowrap;
 
-        &.tags              {grid-area: tags;}
-        &.publisher         {grid-area: publisher;}
-        &.year-published    {grid-area: year-published;}
-        &.isbn              {grid-area: isbn;}
-        &.pages             {grid-area: pages;}
-        &.call-number       {grid-area: call-number;}
         
-        & > span {
-            /*text-align: right;*/
-            width: 50%;
+        & > .label {
+            flex-shrink: 0;
+            width: 40%;
             font-weight: 650;
         }
 
         & > .edit,
         & > .noEdit {
             flex: 1;
+            min-width: 0;
             height: 1.5em;
             margin-left:0.5em;
             border-radius: 7px 7px 0 0;
             background-color: white;
             overflow: hidden;
             text-overflow: ellipsis;
-            font-weight: light;
+            font-weight: 400;
 
             &:read-only {
                 pointer-events: none;
@@ -129,4 +174,17 @@
     border-color: transparent;
     border-radius: 7px;
     outline-color: var(--primary-color);
+}
+
+@media (max-width: 600px) {
+    .details {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (hover:hover) {
+    .header > .tagsContainer > .seeMore:hover {
+        text-decoration: underline;
+        cursor: pointer;
+    }
 }

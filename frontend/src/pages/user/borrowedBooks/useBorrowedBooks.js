@@ -1,20 +1,24 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 
-import { getBookStatus } from "../../../utils/getBookStatus.js"
-import { getStorage } from "../../auth/auth.util.js";
-import { useBorrowers } from "../../../hooks/useBorrowers.js"
+import { getUserBorrowedBooks } from "../../../api/books.js";
 
 export function useBorrowedBooks() {
-    const { allBorrowers } = useBorrowers();
-    
-    const borrowedBooks = useMemo(() => allBorrowers.filter(borrower =>
-                borrower.user.id_number === getStorage().getItem("id_number")
-                && borrower.status !== "Returned"
-                && borrower.status !== "Cancelled")
-            .map(book => ({
-                ...book,
-                status: getBookStatus(book),
-            })), [allBorrowers]);
+    const [borrowedBooks, setBorrowedBooks] = useState([]);
+
+    useEffect(() => {
+        const fetchUserBorrowedBooks = async () => {
+            const resp = await getUserBorrowedBooks();
+            console.log(resp.books);
+
+            setBorrowedBooks(
+                resp.books.filter(book =>
+                    !["Returned", "Cancelled"].includes(book.status)
+                )
+            );
+        }
+
+        fetchUserBorrowedBooks();
+    }, []);
 
     return { borrowedBooks }; 
 }

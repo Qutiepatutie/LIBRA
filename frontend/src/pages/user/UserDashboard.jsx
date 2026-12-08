@@ -13,9 +13,6 @@ export default function UserDashboard() {
     const { analyticsData } = useUserAnalytics(); 
     const { borrowedBooks } = useBorrowedBooks();
 
-    console.log(analyticsData);
-    borrowedBooks.map(item => console.log(item.due_date));
-
     const dueThisWeek = borrowedBooks?.filter(item => {
         const start = new Date(analyticsData?.due_soon_window?.start_date?.split("-").at(-1));
         const end = new Date(analyticsData?.due_soon_window?.end_date?.split("-").at(-1));
@@ -23,6 +20,8 @@ export default function UserDashboard() {
 
         return date >= start && date <= end;
     }).length ?? 0;
+
+    const bookFine = (analyticsData?.history_summary?.overdue ?? 0) * 25;
 
     return (
         <div className={styles.container}>
@@ -42,7 +41,10 @@ export default function UserDashboard() {
         
             <div className={styles.panel}>
                 <p className={styles.label}>Fine</p>
-                <p className={styles.value}>₱ {analyticsData?.history_summary?.fine.outstanding ?? 0}</p>
+                {/* <p className={styles.value}>₱ {analyticsData?.history_summary?.fine.outstanding ?? 0}</p>*/}
+
+                {/*TEMORARY */}
+                <p className={styles.value}>₱ {bookFine ?? 0}</p>
             </div>
 
             <div className={`${styles.panel} ${styles.doughnutGraphContainer}`}>
@@ -50,6 +52,7 @@ export default function UserDashboard() {
                     header={"My Borrowing Frequency"}
                     subHeader={"By month"}
                     data={analyticsData?.borrowing_frequency}
+                    label={"year"}
                 />
             </div>
             

@@ -41,7 +41,7 @@ export function useAddBook() {
                 "year_published" : resp.book.year_published,
                 "pages" : resp.book.pages,
                 "tags" : resp.book.tags,
-                "cover_url" : resp.book.cover_url
+                "cover_url": resp.book.cover_url,
             }));
 
         }catch(error) {
@@ -70,8 +70,8 @@ export function useAddBook() {
         }
     }
 
-    const handleLoadData = (value = "") => 
-        Object.fromEntries(
+    const handleLoadData = (value = "") => ({
+        ...Object.fromEntries(
             Object.keys(initialFormValues)
                 .filter(key => ![
                                 "isbn",
@@ -79,9 +79,13 @@ export function useAddBook() {
                                 "accession_number",
                                 "call_number",
                                 "cover_url",
+                                "tags",
+                                "item_type"
                             ].includes(key))
                 .map(key => [key, value])
-        )
+        ),
+        tags: [],
+    })
 
     return ({ isAutofilling, isSubmitting, bookData, toastMessage, setToastMessage, setBookData, autofill, addBook });
 }

@@ -30,6 +30,7 @@
     align-items: center;
     justify-content: center;
 
+
     gap: clamp(0.3em, 0.5vw, 2em);
     padding: 1em;
     
@@ -51,7 +52,11 @@
     &:nth-child(2) { grid-area: header2; }
     &:nth-child(3) { grid-area: header3; }
     &:nth-child(4) { grid-area: header4; }
-    &:nth-child(5) { grid-area: table; }
+    &:nth-child(5) { 
+        grid-area: table;
+        padding: 0;
+        overflow: hidden;
+    }
 }
 
 @media (max-width: 600px) {
