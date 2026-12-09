@@ -3,11 +3,11 @@ import styles from "../../../styles/components/layout/header.module.css"
 import avatar from "../../../assets/id/profile-icon.png"
 
 import { useLocation } from "react-router-dom"
-import { getStorage } from "../../../pages/auth/auth.util.js"
+import { useUser } from "../../../contexts/useUsers.jsx"
 
 export default function Header({ setShowUserMenu, showUserMenu}) {
-
     const { pathname } = useLocation();
+    const { user } = useUser();
 
     const currPage = {
         "/library" : "Library",
@@ -49,7 +49,7 @@ export default function Header({ setShowUserMenu, showUserMenu}) {
                 <div className={styles.profile} onClick={() => setShowUserMenu(!showUserMenu)}>
                     <img className={styles.avatar} src={avatar}/>
                     <div className={styles.profileInfo}>
-                        <p className={styles.userName}>{getStorage().getItem("user_firstName")}</p>
+                        <p className={styles.userName}>{user.profile.first_name}</p>
                     </div>
                 </div>
             </div>

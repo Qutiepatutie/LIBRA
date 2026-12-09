@@ -12,10 +12,12 @@ import discussionRoom from "../../assets/sidebar/discussion-room.svg"
 import admission from "../../assets/sidebar/admission.svg"
 import attendance from "../../assets/sidebar/attendance.svg"
 
-import { getStorage } from "../../pages/auth/auth.util.js"
+import { useUser } from "../../contexts/useUsers"
 
 export default function Sidebar() {
-    const role = getStorage().getItem("role");
+    const { user } = useUser();
+    
+    const role = user.role;
 
     const location = useLocation();
     
