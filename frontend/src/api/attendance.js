@@ -16,3 +16,13 @@ export async function recordAttendance(id_number) {
         return ({error, "status": 500, "message":"Connection to Server Failed"});
     }
 }
+
+export async function getAttendanceLog() {
+    try {
+        const resp = await authFetch(`${API_URL}/getAttendanceLog/`);
+
+        return await returnData(resp);
+    } catch {
+        return ({"status": 500, "message":"Connection to Server Failed"});
+    }
+}

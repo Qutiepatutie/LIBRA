@@ -10,6 +10,7 @@ import history from "../../assets/sidebar/history.svg"
 import addBook from "../../assets/sidebar/addbook-icon.svg"
 import discussionRoom from "../../assets/sidebar/discussion-room.svg"
 import admission from "../../assets/sidebar/admission.svg"
+import attendance from "../../assets/sidebar/attendance.svg"
 
 import { getStorage } from "../../pages/auth/auth.util.js"
 
@@ -98,9 +99,17 @@ export default function Sidebar() {
                             <p className={styles.tooltip}>History</p>                    
                         </NavLink>
                         
+                        <NavLink
+                            to = "admin/attendance-log"
+                            className={({isActive}) => `${styles.navButton} ${isActive ? styles.active : ""}`}
+                        >
+                            <img className={styles.icon} src={attendance} />
+                            <p className={styles.tooltip}>Attendance</p>                    
+                        </NavLink>
+                        
                         <NavLink 
                             to = "/admin/add-book"
-                            className={({isActive}) => `${styles.navButton} ${isActive? styles.active : ""}`}
+                            className={({isActive}) => `${styles.navButton} ${isActive ? styles.active : ""}`}
                         >
                             <img className={styles.icon} src={addBook} />
                             <p className={styles.tooltip}>Add Book</p>

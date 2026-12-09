@@ -23,6 +23,7 @@ import AdminBorrowers from "../pages/admin/admission/AdminBorrowers.jsx"
 import RoomReservations from "../pages/admin/admission/RoomReservations.jsx"
 
 import Attendance from "../pages/attendance/Attendance.jsx"
+import AttendanceLog from "../pages/admin/AttendanceLog.jsx"
 
 export default function AppRoutes() {
 
@@ -41,24 +42,25 @@ export default function AppRoutes() {
             <Route path="/borrowed-books" element = {<BorrowedBooks />} />
             <Route path="/room-reservation" element={<RoomReservation />} />
             
-            <Route  element = {<AdminRoute />} >
-                <Route path ="/admin/dashboard" element={<AdminLayout />}>
+            <Route path="/admin" element = {<AdminRoute />} >
+                <Route path ="dashboard" element={<AdminLayout />}>
                     <Route path="circulation" element= {<Circulation />} />
                     <Route path="borrowers" element= {<Borrowers />} />
                     <Route path="inventory" element= {<Inventory />} />
                 </Route>
                 
-                <Route path="/admin/admission" element={<AdminLayout />}>
+                <Route path="admission" element={<AdminLayout />}>
                     <Route path="borrowers" element= {<AdminBorrowers />} />
                     <Route path="return-books" element= {<AdminBorrowers />} />
                     <Route path="reserve-rooms" element= {<RoomReservations />} />
                 </Route>
                 
-                <Route path="/admin/history" element={<AdminLayout />}>
+                <Route path="history" element={<AdminLayout />}>
                     <Route path="books" element= {<History />} />
                     <Route path="rooms" element= {<History />} />
                 </Route>
-                <Route path="/admin/add-book" element = {<AddBook />} />
+                <Route path="attendance-log" element={<AttendanceLog/>} />
+                <Route path="add-book" element = {<AddBook />} />
             </Route>
           </Route>    
         </Route>

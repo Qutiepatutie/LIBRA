@@ -33,6 +33,10 @@ export default function Header({ setShowUserMenu, showUserMenu}) {
         if (path.includes("room-reservation")) {
             return "Room Reservation"
         }
+        
+        if (path.includes("attendance-log")) {
+            return "Attendance Log"
+        }
 
         return currPage[path] || "";
     }

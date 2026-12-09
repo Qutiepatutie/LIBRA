@@ -723,6 +723,17 @@ def record_attendance(request):
         "data": serializer.data,
     }, status=status.HTTP_201_CREATED)
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def get_attendance_log(request):
+    attendance_log = AttendanceRecords.objects.all()
+    serializer = AttendanceSerializer(attendance_log, many=True)
+
+    return Response({
+        "message": "Attendance log fetched successfully",
+        "data": serializer.data
+    }, status=status.HTTP_200_OK)
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated, IsAdminRole])
 def get_circulation_dashboard(request):
