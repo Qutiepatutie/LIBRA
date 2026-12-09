@@ -174,7 +174,7 @@ class BookEvalTests(BookFixtures, TestCase):
             with open(path, encoding="utf-8-sig", newline="") as handle:
                 rows = list(csv.reader(handle))
         self.assertEqual(rows[0], ["id", "request", "rank", "book_id", "title", "state", "relevant"])
-        self.assertLessEqual(len(rows) - 1, 75)
+        self.assertLessEqual(len(rows) - 1, 5 * len(json.loads(BOOK_REQUESTS.read_text(encoding="utf-8"))))
         self.assertGreater(len(rows) - 1, 0)
         for row in rows[1:]:
             self.assertEqual(row[6], "")
@@ -209,27 +209,34 @@ class BookEvalRoutingTests(BookFixtures, TestCase):
             with open(path, encoding="utf-8-sig", newline="") as handle:
                 return list(csv.DictReader(handle))
 
-    def test_b03_goes_through_find_similar_and_never_returns_the_named_title(self):
-        noli = self.make_book("RIZ 1", "Noli Me Tangere", "Jose Rizal", ["novel"], "a novel about colonial society")
-        fili = self.make_book("RIZ 2", "El Filibusterismo", "Jose Rizal", ["novel"], "a novel about colonial society")
-        self.seed(noli, fili)
-        rows = [r for r in self.eval_rows() if r["id"] == "B03"]
-        ids = [int(r["book_id"]) for r in rows]
-        self.assertIn(fili.pk, ids)
-        self.assertNotIn(noli.pk, ids)  # a plain search would rank the named title first
+    @staticmethod
+    def first_request(predicate):
+        return next(i for i in json.loads(BOOK_REQUESTS.read_text(encoding="utf-8")) if predicate(i))
 
-    def test_b04_can_return_theses(self):
-        thesis = self.make_book("TH 1", "Research on Nursing Theses", "Student", ["research"], "nursing research",
+    def test_similar_request_goes_through_find_similar_and_never_returns_the_named_title(self):
+        item = self.first_request(lambda i: i.get("tool") == "find_similar_books")
+        named = self.make_book("800 A", item["title"], "Author One", ["novel"], "a novel about justice")
+        other = self.make_book("800 B", "Another Novel", "Author Two", ["novel"], "a novel about justice")
+        self.seed(named, other)
+        rows = [r for r in self.eval_rows() if r["id"] == item["id"]]
+        ids = [int(r["book_id"]) for r in rows]
+        self.assertIn(other.pk, ids)
+        self.assertNotIn(named.pk, ids)  # a plain search would rank the named title first
+
+    def test_thesis_request_can_return_theses(self):
+        item = self.first_request(lambda i: i.get("include_theses") and not i.get("tool"))
+        thesis = self.make_book("TH 1", item["request"], "Student", ["research"], item["request"],
                                 item_type=ItemType.THESIS)
         self.seed(thesis)
-        rows = [r for r in self.eval_rows() if r["id"] == "B04"]
+        rows = [r for r in self.eval_rows() if r["id"] == item["id"]]
         self.assertIn(thesis.pk, [int(r["book_id"]) for r in rows])
 
     def test_other_requests_still_hide_theses(self):
-        thesis = self.make_book("TH 1", "Caring for Sick Patients Thesis", "Student", ["care"], "sick patients",
+        item = self.first_request(lambda i: not i.get("include_theses") and not i.get("tool"))
+        thesis = self.make_book("TH 1", item["request"], "Student", ["care"], item["request"],
                                 item_type=ItemType.THESIS)
         self.seed(thesis)
-        rows = [r for r in self.eval_rows() if r["id"] == "B01"]
+        rows = [r for r in self.eval_rows() if r["id"] == item["id"]]
         self.assertNotIn(thesis.pk, [int(r["book_id"]) for r in rows])
 
 
@@ -294,17 +301,15 @@ class BookScoreTests(SimpleTestCase):
 class BookRequestsFileTests(SimpleTestCase):
     def test_book_requests_file(self):
         items = json.loads(BOOK_REQUESTS.read_text(encoding="utf-8"))
-        self.assertEqual([i["id"] for i in items], [f"B{n:02d}" for n in range(1, 16)])
+        self.assertEqual([i["id"] for i in items], [f"N{n:02d}" for n in range(1, 19)])
         self.assertTrue(all(isinstance(i["request"], str) and i["request"].strip() for i in items))
-        by_id = {i["id"]: i for i in items}
-        self.assertEqual(by_id["B03"]["tool"], "find_similar_books")
-        self.assertEqual(by_id["B03"]["title"], "Noli Me Tangere")
-        self.assertIs(by_id["B04"]["include_theses"], True)
         self.assertTrue(all(i.get("tool", "search_books") in ("search_books", "find_similar_books") for i in items))
-        requests = " ".join(i["request"].lower() for i in items)
-        for needle in ("books about caring for sick patients", "rizal", "something like noli me tangere",
-                       "research about nursing theses"):
-            self.assertIn(needle, requests)
+        similar = [i for i in items if i.get("tool") == "find_similar_books"]
+        self.assertEqual([i["id"] for i in similar], ["N15", "N16"])
+        self.assertTrue(all(isinstance(i["title"], str) and i["title"].strip() for i in similar))
+        self.assertEqual([i["id"] for i in items if i.get("include_theses") is True],
+                         [f"N{n:02d}" for n in range(9, 15)])
+        self.assertEqual([i["id"] for i in items if "no-match" in i.get("note", "")], ["N17", "N18"])
 
 
 class TimeoutBoundTests(SimpleTestCase):

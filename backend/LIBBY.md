@@ -56,7 +56,8 @@ Run these in order, against Supabase only with the owner watching:
    (`y` or `n`; leave a row blank to skip it) and you run `python manage.py libby_eval books --score books_eval.csv`.
    It prints precision@5 per request and overall, plus the share of available titles among the retrieved top 5
    (a proxy for the share of available titles shown: the cards the model actually picks need the live chat).
-   B03 goes through `find_similar_books` and B04 includes theses; each request in
+   N15 and N16 go through `find_similar_books`, N09 to N14 include theses, and N17 and N18 are no-match probes
+   (the right outcome is no relevant title); each request in
    `library/libby/eval/book_requests.json` can say so with `tool`, `title` and `include_theses`.
 8. End-to-end check on the deployed site (student test account, flag on): the first words of a reply appear within
    about 3 seconds ("first words"), a book card opens the book modal, and Libby shows "resting" once the daily cap
