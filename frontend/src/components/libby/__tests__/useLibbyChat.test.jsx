@@ -27,10 +27,14 @@ async function sendText(result, text) {
   });
 }
 
+// The owner comes from the auth context (passed in by the launcher); the access token marks a live session.
+const OWNER = "A";
+const mountAs = (owner) => renderHook(({ o }) => useLibbyChat(o), { initialProps: { o: owner } });
+
 beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
-  sessionStorage.setItem("id_number", "A");
+  sessionStorage.setItem("access", "token");
   streamLibbyChat.mockReset();
 });
 afterEach(() => {
@@ -42,7 +46,7 @@ describe("useLibbyChat", () => {
     const books = [{ id: 1, title: "T" }];
     const citations = [{ section: "5.1", title: "x", text: "y" }];
     script([["delta", { text: "Hel" }], ["delta", { text: "lo" }], ["books", books], ["citations", citations], DONE]);
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hi");
     expect(result.current.phase).toBe("idle");
     expect(result.current.messages).toHaveLength(2);
@@ -58,14 +62,14 @@ describe("useLibbyChat", () => {
 
   it("send posts trimmed text", async () => {
     ok();
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "﻿  hi  ");
     expect(lastCall().message).toBe("hi");
     expect(result.current.messages[0].text).toBe("hi");
   });
 
   it("history is last 10 done messages, text capped at 2000", async () => {
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     for (let i = 0; i < 7; i++) {
       ok("a".repeat(2500));
       await sendText(result, `q${i}`);
@@ -86,7 +90,7 @@ describe("useLibbyChat", () => {
     const card = (id, reason) => ({ id, title: `T${id}`, author: "A", item_type: "book", cover_url: null,
       status: { state: "available" }, reason });
     script([["delta", { text: "Here." }], ["books", [card(7, "Classic text"), card(8, "")]], DONE]);
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "algorithms");
     ok("No books this time.");
     await sendText(result, "and rules?");
@@ -116,7 +120,7 @@ describe("useLibbyChat", () => {
       ],
     }));
     ok();
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "why?");
     const { history } = lastCall();
     expect(Object.keys(history[0]).sort()).toEqual(["role", "text"]);
@@ -128,7 +132,7 @@ describe("useLibbyChat", () => {
 
   it("500 chars is sent, 501 is not; empty is not", async () => {
     ok();
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "x".repeat(501));
     await sendText(result, "   ");
     expect(streamLibbyChat).not.toHaveBeenCalled();
@@ -138,7 +142,7 @@ describe("useLibbyChat", () => {
 
   it("error then retry resends the same text once", async () => {
     script([["error", { code: "timeout" }]]);
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hello");
     expect(result.current.phase).toBe("error");
     expect(result.current.messages).toHaveLength(1);
@@ -155,7 +159,7 @@ describe("useLibbyChat", () => {
 
   it("network failure goes to error phase with retry", async () => {
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 0, code: "network" });
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hello");
     expect(result.current.phase).toBe("error");
     expect(result.current.messages).toHaveLength(1);
@@ -163,7 +167,7 @@ describe("useLibbyChat", () => {
 
   it("refused shows refused copy, no retry phase", async () => {
     script([["delta", { text: "partial" }], ["error", { code: "refused" }]]);
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "bad");
     expect(result.current.phase).toBe("idle");
     expect(result.current.messages.at(-1)).toMatchObject({ status: "refused", text: COPY.refused });
@@ -171,7 +175,7 @@ describe("useLibbyChat", () => {
 
   it("partial text is discarded on error", async () => {
     script([["delta", { text: "partial" }], ["error", { code: "model_error" }]]);
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "q");
     expect(result.current.messages.some((m) => m.text === "partial")).toBe(false);
   });
@@ -180,14 +184,14 @@ describe("useLibbyChat", () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.parse("2026-12-01T10:00:00Z"));
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 429, code: "libby_resting" });
-    const first = renderHook(() => useLibbyChat());
+    const first = renderHook(() => useLibbyChat(OWNER));
     await sendText(first.result, "hi");
     const until = nextManilaMidnight(Date.now());
     expect(first.result.current.phase).toBe("resting");
     expect(stored().restingUntil).toBe(until);
     first.unmount();
 
-    const second = renderHook(() => useLibbyChat());
+    const second = renderHook(() => useLibbyChat(OWNER));
     expect(second.result.current.phase).toBe("resting");
     await sendText(second.result, "again");
     expect(streamLibbyChat).toHaveBeenCalledTimes(1);
@@ -200,7 +204,7 @@ describe("useLibbyChat", () => {
 
   it("409 busy", async () => {
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 409, code: "busy" });
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hi");
     expect(result.current.phase).toBe("idle");
     expect(result.current.messages.at(-1)).toMatchObject({ status: "busy", text: COPY.busy });
@@ -208,7 +212,7 @@ describe("useLibbyChat", () => {
 
   it("409 server_busy shows its own note and changes nothing else", async () => {
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 409, code: "server_busy" });
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hi");
     expect(result.current.phase).toBe("idle");
     expect(result.current.hidden).toBe(false);
@@ -223,17 +227,17 @@ describe("useLibbyChat", () => {
 
   it.each([403, 503])("%i hides", async (status) => {
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status, code: "x" });
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hi");
     expect(result.current.hidden).toBe(true);
   });
 
   it("hidden persists across remount", async () => {
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 503, code: "disabled" });
-    const first = renderHook(() => useLibbyChat());
+    const first = renderHook(() => useLibbyChat(OWNER));
     await sendText(first.result, "hi");
     first.unmount();
-    const second = renderHook(() => useLibbyChat());
+    const second = renderHook(() => useLibbyChat(OWNER));
     expect(second.result.current.hidden).toBe(true);
   });
 
@@ -247,7 +251,7 @@ describe("useLibbyChat", () => {
         hidden: false,
       })
     );
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     expect(result.current.messages).toEqual([]);
     expect(stored().owner).toBe("A");
     expect(JSON.stringify(stored())).not.toContain("secret");
@@ -255,26 +259,26 @@ describe("useLibbyChat", () => {
 
   it("unparsable stored JSON is discarded", () => {
     sessionStorage.setItem(STORAGE_KEY, "{nope");
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     expect(result.current.messages).toEqual([]);
   });
 
   it("restores the same owner's chat; only done/refused stored", async () => {
     ok("answer");
-    const first = renderHook(() => useLibbyChat());
+    const first = renderHook(() => useLibbyChat(OWNER));
     await sendText(first.result, "q1");
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 409, code: "busy" });
     await sendText(first.result, "q2");
     expect(stored().messages.every((m) => ["done", "refused"].includes(m.status))).toBe(true);
     first.unmount();
-    const second = renderHook(() => useLibbyChat());
+    const second = renderHook(() => useLibbyChat(OWNER));
     // q2 was never answered (409), so it is not restored
     expect(second.result.current.messages.map((m) => m.text)).toEqual(["q1", "answer"]);
   });
 
   it("newChat clears messages", async () => {
     ok();
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hi");
     act(() => result.current.newChat());
     expect(result.current.messages).toEqual([]);
@@ -284,7 +288,7 @@ describe("useLibbyChat", () => {
 
   it("newChat keeps an active resting period", async () => {
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 429, code: "libby_resting" });
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hi");
     act(() => result.current.newChat());
     expect(result.current.phase).toBe("resting");
@@ -293,7 +297,7 @@ describe("useLibbyChat", () => {
 
   it("logout leaves no libby key", async () => {
     ok();
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hi");
     expect(sessionStorage.getItem(STORAGE_KEY)).not.toBeNull();
     vi.stubGlobal("location", { href: "" });
@@ -303,12 +307,77 @@ describe("useLibbyChat", () => {
   });
 
   it("null owner does not persist", async () => {
-    sessionStorage.removeItem("id_number");
     ok();
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(null));
     await sendText(result, "hi");
     expect(result.current.messages).toHaveLength(2);
     expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it("reload (remount) with the same owner restores the chat", async () => {
+    ok("answer");
+    const first = mountAs("A");
+    await sendText(first.result, "q1");
+    first.unmount();
+    const second = mountAs("A");
+    expect(second.result.current.messages.map((m) => m.text)).toEqual(["q1", "answer"]);
+  });
+
+  it.each([[""], [null], [undefined]])("empty owner %j never saves or restores", async (owner) => {
+    const seeded = JSON.stringify({
+      owner: "",
+      messages: [{ id: "1", role: "user", text: "secret", books: [], citations: [], status: "done" }],
+      restingUntil: 0,
+      hidden: false,
+    });
+    sessionStorage.setItem(STORAGE_KEY, seeded);
+    const { result } = mountAs(owner);
+    expect(result.current.messages).toEqual([]);
+    ok();
+    await sendText(result, "hi");
+    act(() => result.current.newChat());
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBe(seeded);
+  });
+
+  it("a stale id_number left in storage has no effect", async () => {
+    sessionStorage.setItem("id_number", "B");
+    localStorage.setItem("id_number", "B");
+    ok("answer");
+    const first = mountAs("A");
+    await sendText(first.result, "q1");
+    expect(stored().owner).toBe("A");
+    first.unmount();
+    expect(mountAs("A").result.current.messages.map((m) => m.text)).toEqual(["q1", "answer"]);
+
+    // and it never stands in for a missing owner
+    sessionStorage.setItem("id_number", "A");
+    const anon = mountAs("");
+    expect(anon.result.current.messages).toEqual([]);
+    ok();
+    await sendText(anon.result, "hi");
+    expect(stored().owner).toBe("A");
+    expect(stored().messages.map((m) => m.text)).toEqual(["q1", "answer"]);
+  });
+
+  it("owner change while mounted never shows or writes the other owner's chat", async () => {
+    ok("answer");
+    const view = mountAs("A");
+    await sendText(view.result, "q1");
+    view.rerender({ o: "B" });
+    expect(view.result.current.messages).toEqual([]);
+    await sendText(view.result, "from B");
+    expect(streamLibbyChat).toHaveBeenCalledTimes(1);
+    expect(stored().owner).toBe("A");
+    expect(stored().messages.map((m) => m.text)).toEqual(["q1", "answer"]);
+  });
+
+  it("no write-back once the access token is gone", async () => {
+    ok();
+    const { result } = mountAs("A");
+    expect(stored().messages).toEqual([]);
+    sessionStorage.removeItem("access");
+    await sendText(result, "hi");
+    expect(stored().messages).toEqual([]);
   });
 
   it("non-array books/citations are ignored", async () => {
@@ -320,7 +389,7 @@ describe("useLibbyChat", () => {
       ["citations", "x"],
       DONE,
     ]);
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hi");
     expect(result.current.messages.at(-1)).toMatchObject({ books: [], citations: [], text: "a" });
   });
@@ -330,7 +399,7 @@ describe("useLibbyChat", () => {
     [413, "too_large"],
   ])("%i is not retryable", async (status, code) => {
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status, code });
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hi");
     expect(result.current.phase).toBe("idle");
     expect(result.current.messages.at(-1)).toMatchObject({ status: "failed", text: COPY.error });
@@ -342,7 +411,7 @@ describe("useLibbyChat", () => {
 
   it("aborted result is ignored", async () => {
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 0, code: "aborted" });
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     await sendText(result, "hi");
     expect(result.current.phase).toBe("idle");
     expect(result.current.messages.map((m) => m.role)).toEqual(["user"]);
@@ -357,7 +426,7 @@ describe("useLibbyChat", () => {
           finish = () => resolve(signal.aborted ? { ok: false, status: 0, code: "aborted" } : { ok: true });
         })
     );
-    const { result } = renderHook(() => useLibbyChat());
+    const { result } = renderHook(() => useLibbyChat(OWNER));
     let p;
     act(() => {
       p = result.current.send("hi");
@@ -390,7 +459,7 @@ describe("useLibbyChat", () => {
 
     it("no write-back after logout (late stream events)", async () => {
       const stream = openStream();
-      const { result } = renderHook(() => useLibbyChat());
+      const { result } = renderHook(() => useLibbyChat(OWNER));
       let p;
       act(() => {
         p = result.current.send("hi");
@@ -410,7 +479,7 @@ describe("useLibbyChat", () => {
 
     it("no write-back after logout (newChat)", async () => {
       ok();
-      const { result } = renderHook(() => useLibbyChat());
+      const { result } = renderHook(() => useLibbyChat(OWNER));
       await sendText(result, "hi");
       vi.stubGlobal("location", { href: "" });
       logout();
@@ -423,7 +492,7 @@ describe("useLibbyChat", () => {
       localStorage.clear();
       const spy = vi.spyOn(Storage.prototype, "setItem");
       ok();
-      const { result } = renderHook(() => useLibbyChat());
+      const { result } = renderHook(() => useLibbyChat(OWNER));
       await sendText(result, "hi");
       failWith(503, "disabled");
       await sendText(result, "again");
@@ -444,7 +513,7 @@ describe("useLibbyChat", () => {
       ["403", () => failWith(403, "forbidden")],
       ["503", () => failWith(503, "disabled")],
     ])("failed turn (%s) is marked pending and kept out of later history", async (_name, fail) => {
-      const { result } = renderHook(() => useLibbyChat());
+      const { result } = renderHook(() => useLibbyChat(OWNER));
       fail();
       await sendText(result, "unanswered");
       expect(result.current.messages.find((m) => m.text === "unanswered").status).toBe("pending");
@@ -456,7 +525,7 @@ describe("useLibbyChat", () => {
     });
 
     it("retry resends the pending message once and marks it answered", async () => {
-      const { result } = renderHook(() => useLibbyChat());
+      const { result } = renderHook(() => useLibbyChat(OWNER));
       script([["error", { code: "timeout" }]]);
       await sendText(result, "hello");
       expect(result.current.messages[0].status).toBe("pending");
@@ -478,7 +547,7 @@ describe("useLibbyChat", () => {
       signal = s;
       return new Promise(() => {});
     });
-    const { result, unmount } = renderHook(() => useLibbyChat());
+    const { result, unmount } = renderHook(() => useLibbyChat(OWNER));
     act(() => {
       result.current.send("hi");
     });

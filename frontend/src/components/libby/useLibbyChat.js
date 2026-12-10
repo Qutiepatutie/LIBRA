@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { streamLibbyChat } from "../../api/libby.js";
-import { getStorage } from "../../pages/auth/auth.util.js";
+import { getAccessToken } from "../../pages/auth/auth.util.js";
 import {
     COPY,
     HISTORY_BOOKS_MAX,
@@ -18,11 +18,16 @@ const STORED_STATUSES = ["done", "refused"];
 let idCounter = 0;
 const newId = () => `m${Date.now().toString(36)}${(idCounter++).toString(36)}`;
 
-function readOwner() {
+// The owner is the signed-in account's id_number from the auth context; anything missing means "no owner".
+const ownerKey = (owner) => (owner == null ? "" : String(owner));
+
+// auth.util.logout() wipes storage before the redirect lands, so a missing token means the session is over
+// even while the (in-memory) auth context still has the user.
+function sessionAlive() {
     try {
-        return getStorage().getItem("id_number") || "";
+        return Boolean(getAccessToken());
     } catch {
-        return "";
+        return false;
     }
 }
 
@@ -44,8 +49,7 @@ function sanitizeMessages(list) {
 }
 
 // SEC-34: stored chat is only restored for the user who created it.
-function loadInitial() {
-    const owner = readOwner();
+function loadInitial(owner) {
     const empty = { owner, messages: [], restingUntil: 0, hidden: false };
     if (!owner) return empty;
 
@@ -97,8 +101,15 @@ function toHistory(messages) {
         });
 }
 
-export function useLibbyChat() {
-    const [initial] = useState(loadInitial);
+const noop = () => Promise.resolve();
+// What a hook instance shows once its owner no longer matches: nothing of either user's chat.
+const STALE = Object.freeze({ messages: [], phase: "idle", send: noop, retry: noop, newChat: () => {}, hidden: true });
+
+// `owner` comes from the auth context. One instance serves one owner: the caller remounts it (key) when the owner
+// changes; until then an instance whose owner changed shows nothing, sends nothing and never writes.
+export function useLibbyChat(owner) {
+    const currentOwner = ownerKey(owner);
+    const [initial] = useState(() => loadInitial(currentOwner));
 
     const [messages, setMessages] = useState(initial.messages);
     const [restingUntil, setRestingUntil] = useState(initial.restingUntil);
@@ -129,7 +140,7 @@ export function useLibbyChat() {
     // Persist (never for a user without an id_number).
     useEffect(() => {
         // Skip if logged out or another user signed in since mount (SEC-34).
-        if (!initial.owner || readOwner() !== initial.owner) return;
+        if (!initial.owner || currentOwner !== initial.owner || !sessionAlive()) return;
         try {
             sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
                 owner: initial.owner,
@@ -142,7 +153,7 @@ export function useLibbyChat() {
         } catch {
             // storage full or unavailable: chat still works in memory
         }
-    }, [initial.owner, messages, restingUntil, hidden]);
+    }, [initial.owner, currentOwner, messages, restingUntil, hidden]);
 
     // Leave Resting at the next Manila midnight.
     useEffect(() => {
@@ -158,6 +169,13 @@ export function useLibbyChat() {
         abortRef.current?.abort();
         abortRef.current = null;
     }, []);
+
+    // The owner changed under this instance: stop the old owner's stream (nothing of it is shown or stored).
+    useEffect(() => {
+        if (currentOwner === initial.owner) return;
+        abortRef.current?.abort();
+        abortRef.current = null;
+    }, [currentOwner, initial.owner]);
 
     const runTurn = useCallback(async (text, history, assistantId, userId) => {
         const ctrl = new AbortController();
@@ -284,5 +302,6 @@ export function useLibbyChat() {
         changePhase(restingRef.current > Date.now() ? "resting" : "idle");
     }, [changePhase, updateMessages]);
 
+    if (currentOwner !== initial.owner) return STALE;
     return { messages, phase, send, retry, newChat, hidden };
 }

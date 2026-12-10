@@ -14,11 +14,12 @@ vi.mock("../../contexts/useUsers.jsx", () => ({ useUser: vi.fn() }));
 
 import { libbyEnabled, streamLibbyChat } from "../../api/libby.js";
 import { useUser } from "../../contexts/useUsers.jsx";
+import { STORAGE_KEY } from "../../components/libby/libby.util.js";
 import MainLayout from "../MainLayout.jsx";
 import { readFileSync } from "node:fs";
 
-function renderLayout() {
-  return render(
+function layoutTree() {
+  return (
     <MemoryRouter initialEntries={["/a"]}>
       <Routes>
         <Route element={<MainLayout />}>
@@ -36,19 +37,20 @@ function renderLayout() {
     </MemoryRouter>
   );
 }
+const renderLayout = () => render(layoutTree());
 
 const launcher = () => screen.queryByRole("button", { name: "Open Libby" });
 
-// The launcher reads the role from the auth context, not storage.
+// The launcher reads the role and the chat owner from the auth context, not storage.
 function setUser(user, loading = false) {
   useUser.mockReturnValue({ user, loading, login: vi.fn(), logout: vi.fn() });
 }
-const setRole = (role) => setUser({ role, profile: { id_number: "A" } });
+const setRole = (role, idNumber = "A") => setUser({ id: 1, role, profile: { id_number: idNumber } });
 
 beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
-  sessionStorage.setItem("id_number", "A");
+  sessionStorage.setItem("access", "token");
   libbyEnabled.mockReset().mockReturnValue(true);
   streamLibbyChat.mockReset();
   useUser.mockReset();
@@ -136,6 +138,64 @@ describe("MainLayout Libby launcher", () => {
     expect(screen.getByRole("region", { name: "Libby" })).toBeInTheDocument();
     expect(screen.getByText("Hello there")).toBeInTheDocument();
     expect(screen.getByText("hi libby")).toBeInTheDocument();
+  });
+
+  it("chat survives a reload for the same user", async () => {
+    setRole("student");
+    streamLibbyChat.mockImplementationOnce(async ({ onEvent }) => {
+      onEvent("delta", { text: "Hello there" });
+      onEvent("done", {});
+      return { ok: true };
+    });
+    const first = renderLayout();
+    await userEvent.click(launcher());
+    await userEvent.type(screen.getByRole("textbox"), "hi libby");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Hello there")).toBeInTheDocument();
+    first.unmount();
+
+    renderLayout();
+    await userEvent.click(launcher());
+    expect(screen.getByText("Hello there")).toBeInTheDocument();
+    expect(screen.getByText("hi libby")).toBeInTheDocument();
+  });
+
+  it("restores the chat once the user finishes loading", async () => {
+    const { rerender } = renderLayout();
+    expect(launcher()).toBeNull();
+
+    // seed A's saved chat, then let /getUser/ resolve
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+      owner: "A",
+      messages: [{ id: "1", role: "user", text: "saved question", books: [], citations: [], status: "done" }],
+      restingUntil: 0,
+      hidden: false,
+    }));
+    setRole("student");
+    rerender(layoutTree());
+    await userEvent.click(launcher());
+    expect(screen.getByText("saved question")).toBeInTheDocument();
+  });
+
+  it("another user never sees the previous user's chat", async () => {
+    setRole("student", "A");
+    streamLibbyChat.mockImplementationOnce(async ({ onEvent }) => {
+      onEvent("delta", { text: "for A only" });
+      onEvent("done", {});
+      return { ok: true };
+    });
+    const { rerender } = renderLayout();
+    await userEvent.click(launcher());
+    await userEvent.type(screen.getByRole("textbox"), "A asks");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("for A only")).toBeInTheDocument();
+
+    setRole("student", "B");
+    rerender(layoutTree());
+    await userEvent.click(launcher());
+    expect(screen.getByRole("region", { name: "Libby" })).toBeInTheDocument();
+    expect(screen.queryByText("for A only")).toBeNull();
+    expect(screen.queryByText("A asks")).toBeNull();
   });
 
   it("503 hides the launcher", async () => {
