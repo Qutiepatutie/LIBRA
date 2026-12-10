@@ -150,7 +150,7 @@ export default function Library() {
                         <div className={styles.categories}>
                             <Selector
                                 placeholder="Category"
-                                options={categories}
+                                options={categories.slice(0, -1)}
                                 height={"1.5em"}
                                 border={false}
                                 onChange={(e) => handleFilters(e, "categories")}

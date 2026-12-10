@@ -10,7 +10,8 @@ import ForgotPassword from "../../components/auth/ForgotPassword.jsx"
 import Toast from "../../components/ui/Toast.jsx"
 
 import { useAuth } from "./useAuth.js"
-import { checkEmail, getStorage, restoreSession } from "./auth.util.js"
+import { useUser } from "../../contexts/useUsers.jsx"
+import { checkEmail, restoreSession } from "./auth.util.js"
 import {
     initialLoginCredentials,
     initialForgotPassData,
@@ -23,7 +24,6 @@ import {
 } from "./auth.constants.js";
 
 export default function AuthPage() {
-
     const [mode, setMode] = useState("login");
     const [part, setPart] = useState(1);
 
@@ -64,13 +64,15 @@ export default function AuthPage() {
         register,
     } = useAuth();
 
+    const { user } = useUser();
+
     // Check if user is remembered
     useEffect(() => {
         async function checkLogin() {
             const success = await restoreSession();
 
             if (success) {
-                const role = getStorage().getItem("role");
+                const role = user.role;
 
                 navigate(routes[role], {replace: true});
             }

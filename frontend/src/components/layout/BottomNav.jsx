@@ -9,13 +9,14 @@ import history from "../../assets/sidebar/history.svg"
 import addBook from "../../assets/sidebar/addbook-icon.svg"
 import discussionRoom from "../../assets/sidebar/discussion-room.svg"
 
-import { getStorage } from "../../pages/auth/auth.util.js"
+import { useUser } from "../../contexts/useUsers"
 
 export default function Sidebar() {
-    const role = getStorage().getItem("role");
+    const { user } = useUser();
+    const role = user.role;
 
     const location = useLocation();
-    
+
     const isDashboardActive =
         role === "admin"
             ? location.pathname.startsWith("/admin/dashboard")
@@ -31,37 +32,37 @@ export default function Sidebar() {
                     >
                         <img className={styles.icon} src={dashboard} />
                     </NavLink>
-                    
+
                     <NavLink
                         to = "/library"
                         className={({ isActive }) => `${styles.navButton} ${isActive ? styles.active : ""}`}
                     >
                         <img className={styles.icon} src={library} />
                     </NavLink>
-                    
+
                     <NavLink
                         to = {role === "admin" ? "/admin/borrowers" : "/borrowed-books"}
                         className={({ isActive }) => `${styles.navButton} ${isActive ? styles.active : ""}`}
                     >
                         <img className={styles.icon} src={borrowedBooks} />
                     </NavLink>
-                    
+
                     <NavLink
                         to = "/history"
                         className={({ isActive }) => `${styles.navButton} ${isActive ? styles.active : ""}`}
                     >
                         <img className={styles.icon} src={history} />
                     </NavLink>
-                    
+
                     <NavLink
                         to="/room-reservation"
                         className={({ isActive }) => `${styles.navButton} ${isActive ? styles.active : ""}`}
                     >
                         <img className={styles.icon} src={discussionRoom} />
                     </NavLink>
-                    
+
                     {role === "admin" &&
-                         <NavLink 
+                         <NavLink
                               to = "/admin/add-book"
                               className={({isActive}) => `${styles.navButton} ${isActive? styles.active : ""}`}
                          >

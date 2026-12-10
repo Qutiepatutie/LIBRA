@@ -1,24 +1,20 @@
 import styles from "../../../styles/components/dashboards/tablecontainer.module.css"
 
 import { useLocation } from "react-router-dom"; 
-import { getStorage } from "../../../pages/auth/auth.util";
 
 import { useBorrowedBooks } from "../../../pages/user/borrowedBooks/useBorrowedBooks"
-import { useBorrowers } from "../../../hooks/useBorrowers";
-import { tableHeaders } from "./table.constants";
+import { tableHeaders, emptyMessage } from "./table.constants";
 
 export default function Table({ data = [] }) {
 
     const { borrowedBooks } = useBorrowedBooks();
-    const { allBorrowers } = useBorrowers();
     const { pathname } = useLocation();
     const isUserDashboard = pathname.endsWith("/dashboard") 
     const page = pathname.split("/").at(-1);
     
     const borrowHistory =
-        allBorrowers.filter(borrower =>
-            borrower.user.id_number === getStorage().getItem("id_number") &&
-            !["Due", "Overdue"].includes(borrower.book.status)
+        borrowedBooks.filter(record =>
+            !["Due", "Overdue"].includes(record.book.status)
         );
 
     const dueBooks =
@@ -27,7 +23,7 @@ export default function Table({ data = [] }) {
     const checkDate = (date) => {
         return date ? date : "----";
     };
-    
+
     const content = () => {
         if (isUserDashboard) {
             return (
@@ -113,7 +109,7 @@ export default function Table({ data = [] }) {
             )}*/}
             <div className={styles.tableContainer}>
                 {content()?.length === 0
-                    ? <p className={styles.empty}>No Record Found</p>
+                    ? <p className={styles.empty}>{emptyMessage[page]}</p>
                     : (
                         <table className={styles.table}>
                             <thead>

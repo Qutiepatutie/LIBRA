@@ -7,14 +7,15 @@ import {
     editCopy as editCopyUtil,
     removeCopy as removeCopyUtil
 } from "../../../api/books";
-import { getStorage } from "../../../pages/auth/auth.util";
+import { useUser } from "../../../contexts/useUsers";
 
 export function useUpdateBook(setShowConfirm, setShowRemove, notify) {
-    
     const [loading, setLoading] = useState(false);
     const [toastMessage, setToastMessage] = useState("");
 
     const [isEdit, setIsEdit] = useState(false);
+
+    const { user } = useUser();
 
     async function editBook(bookDetails) {
         
@@ -49,7 +50,7 @@ export function useUpdateBook(setShowConfirm, setShowRemove, notify) {
     async function borrowBook(book) {
         const data = {
             book_id: book.id,
-            id_number: getStorage().getItem("id_number")
+            id_number: user.profile.id_number
         }
 
         setLoading(true);

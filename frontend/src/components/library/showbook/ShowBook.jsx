@@ -10,7 +10,7 @@ import BookInfos from "./BookInfos.jsx";
 
 import { CONDITIONS, details } from "./showbook.constants.js"
 import { useUpdateBook } from "./useUpdateBook.js";
-import { getStorage } from "../../../pages/auth/auth.util.js";
+import { useUser } from "../../../contexts/useUsers.jsx";
 
 import Toast from "../../ui/Toast.jsx"
 import ConfirmBorrowPanel from "../ConfirmBorrowPanel.jsx";
@@ -21,7 +21,8 @@ import RecommendedBooks from "./RecommendedBooks.jsx";
 const OPEN_LOAN_STATUSES = ["Pending", "Active", "Due", "Overdue"];
 
 export default function ShowBook({ currBook, onConfirmEdit, showBook, setShowBook, setActiveBook, allBorrowers, setAllBorrowers, refreshBooks }){
-    const role = getStorage().getItem("role");
+    const { user } = useUser();
+    const role = user.role;
 
     const notify = () => {
         setShowToast(true);
@@ -52,7 +53,7 @@ export default function ShowBook({ currBook, onConfirmEdit, showBook, setShowBoo
     const alreadyRequested = allBorrowers.some(
         b => OPEN_LOAN_STATUSES.includes(b.status)
             && b.book.id === currBook.id
-            && b.user?.id_number === getStorage().getItem("id_number")
+            && b.user?.id_number === user.profile.id_number
     );
 
     const noCopies = currBook.available_copies === 0;
@@ -118,7 +119,7 @@ export default function ShowBook({ currBook, onConfirmEdit, showBook, setShowBoo
                 status: "Pending",
                 book,
                 copy: resp.copy,
-                user: { id_number: getStorage().getItem("id_number") },
+                user: { id_number: user.profile.id_number },
             }
         ]);
         refreshBooks();

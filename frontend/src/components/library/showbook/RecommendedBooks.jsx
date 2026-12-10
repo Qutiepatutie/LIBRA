@@ -17,7 +17,6 @@ export default function RecommendedBooks({ bookId, setActiveBook, setShowBook })
             </div>
         );
     }
-
     return items.map(item => (
         <BookPanel
             key={item.book.id}

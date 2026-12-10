@@ -12,7 +12,7 @@ import Toast from "../../../components/ui/Toast";
 
 import { initialForm, roomSelection, departments } from "./roomreservation.constants";
 
-import { getStorage } from "../../auth/auth.util"
+import { useUser } from "../../../contexts/useUsers";
 import { getUserReservedRooms } from "../../../api/rooms";
 import { useBorrowers } from "../../../hooks/useBorrowers";
 
@@ -20,12 +20,13 @@ import { useBorrowers } from "../../../hooks/useBorrowers";
 // const data = testData;
 
 export default function RoomReservation() {
-
     const [form, setForm] = useState(initialForm);
     const [confirmReservation, setConfirmReservation] = useState(false);
     const [reserved, setReserved] = useState(false);
 
     const { allReservations } = useBorrowers();
+
+    const { user } = useUser();
     
     function formatTime(hour) {
         hour = String(hour);
@@ -147,14 +148,14 @@ export default function RoomReservation() {
 
     useEffect(() => {
         setForm(prev => {
-            const name = `${getStorage().getItem("user_firstName")} ${getStorage().getItem("user_lastName")}`;
+            const name = `${user.profile.first_name} ${user.profile.last_name}`;
             
             return {
                 ...prev,
                 name: name,
-                id_number: getStorage().getItem("id_number"),
-                program: getStorage().getItem("program"),
-                department: departments.find(dept => dept.programs.includes(getStorage().getItem("program")))?.department,
+                id_number: user.profile.id_number,
+                program: user.profile.program,
+                department: departments.find(dept => dept.programs.includes(user.profile.program))?.department,
             }
         });
     }, [])

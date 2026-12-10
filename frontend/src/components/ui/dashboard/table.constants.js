@@ -27,3 +27,10 @@ export const tableHeaders = {
         "Time",
     ]
 }
+
+export const emptyMessage = {
+    dashboard: "No books are currently due or overdue",
+    history: "No borrowing history available",
+    inventory: "No overdue books",
+    "attendance-log": "No attendance records available"
+}

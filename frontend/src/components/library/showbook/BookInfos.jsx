@@ -1,13 +1,13 @@
 import styles from "../../../styles/library/showBook/bookinfos.module.css"
 import { useState } from "react";
 
-import { getStorage } from "../../../pages/auth/auth.util";
+import { useUser } from "../../../contexts/useUsers";
 
 export default function BookInfos({ bookDetails, details, handleChange, isEdit }){
-
     const [showTags, setShowTags] = useState(false);
     
-    const role = getStorage().getItem("role");
+    const { user } = useUser();
+    const role = user.role;
 
     const tags = bookDetails.tags || [];
     const visibleTags = showTags ? tags : tags.slice(0, 6);
