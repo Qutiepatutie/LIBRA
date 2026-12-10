@@ -9,7 +9,6 @@ export function useLibraryBooks() {
 
     const fetchBooks = useCallback(async () => {
         const fetchedBooks = await getBooks();
-        console.log(fetchedBooks);
 
         const bookData = {};
 

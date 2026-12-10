@@ -42,8 +42,6 @@ export default function Library() {
     }
 
     const handleSearchBooks = () => {
-        console.log(hasFilters);
-        
         if(!searchQuery.trim() && !hasFilters){
             setSearching(false);
             return;
@@ -99,12 +97,12 @@ export default function Library() {
     }, [searchQuery, hasFilters])
 
     let content;
-    if(searching){
-        content = 
-            searchedBooks.length 
-            ? searchedBooks.map((book) => (
+    if (searching) {
+        content =
+            searchedBooks.length
+                ? searchedBooks.map((book, index) => (
                     <BookPanel 
-                        key={book.ISBN}
+                        key={index}
                         setActiveBook={setActiveBook}
                         showBook={showBook}
                         setShowBook={setShowBook}

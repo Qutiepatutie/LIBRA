@@ -24,7 +24,6 @@ function getQuery(params) {
 }
 
 export async function getAdminCirculationAnalytics(params) {
-    console.log(params);
     try {
         const query = getQuery(params);
         

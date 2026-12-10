@@ -8,7 +8,6 @@ export function useBorrowedBooks() {
     useEffect(() => {
         const fetchUserBorrowedBooks = async () => {
             const resp = await getUserBorrowedBooks();
-            console.log(resp.books);
 
             setBorrowedBooks(
                 resp.books.filter(book =>

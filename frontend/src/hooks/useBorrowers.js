@@ -16,8 +16,6 @@ export function useBorrowers() {
         const fetchBorrowersAndReservations = async () => {
             const fetchedBorrowers = await getAllBorrowers();
             const fetchReservedRooms = await getAllReservedRooms();
-            console.log(fetchedBorrowers);
-            console.log(fetchReservedRooms);
             
             setAllBorrowers(fetchedBorrowers.data);
             setAllReservations(fetchReservedRooms.data);

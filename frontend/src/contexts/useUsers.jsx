@@ -15,8 +15,6 @@ export function AuthProvider({ children }) {
                 if (!getStorage().getItem("refresh")) return;
 
                 const resp = await getUser();
-                    
-                console.log(resp);
                 
                 if (resp.status === 200) {
                     setUser(resp.user);

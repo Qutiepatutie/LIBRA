@@ -2,7 +2,7 @@ import styles from "../../styles/library/bookpanel.module.css"
 
 import info from "../../assets/pages/bookpanel/info-icon.svg"
 
-export default function BookPanel({ setActiveBook, setShowBook, status = null, book, hover = true, key }) {
+export default function BookPanel({ setActiveBook, setShowBook, status = null, book, hover = true }) {
     const type = book.item_type;
     const programs = [
         "nursing",
@@ -22,7 +22,6 @@ export default function BookPanel({ setActiveBook, setShowBook, status = null, b
                 setActiveBook(book);
                 setShowBook(true);
             }}
-            key={key}
         >
             <div className={styles.cover}>
                 {book.item_type === "book" && (

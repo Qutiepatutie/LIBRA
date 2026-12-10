@@ -178,13 +178,8 @@ export default function RoomReservation() {
     }, [])
 
     useEffect(() => {
-        console.log(form);
-    }, [form])
-
-    useEffect(() => {
         async function fetch() {
             const resp = await getUserReservedRooms();
-            console.log(resp.data);
             
             if (resp.data.length) {
                 setReserved(true);

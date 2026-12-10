@@ -25,8 +25,6 @@ export default function RoomReservations() {
         ? searchBorrowers(pendingReservations, currentQuery)
         : pendingReservations;
     
-    console.log(pendingReservations);
-    
     return (
         <>
             <Toast message={toastMessage} show={showToast} />

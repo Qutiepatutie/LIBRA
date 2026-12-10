@@ -30,8 +30,6 @@ export default function RoomReservationList({ reservations, acceptRoomReservatio
         return `${hour % 12 || 12}:00 ${hour >= 12 ? "PM" : "AM"}`;
     }
 
-    console.log(reservations);
-    
     return (
         <div className={styles.list} >
             {reservations.length === 0

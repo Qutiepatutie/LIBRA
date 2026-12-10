@@ -17,7 +17,5 @@ export function generateCallNumber(classificationCode, authorName, year, setList
 
     const numericCode = `${second}${third}${fourth}`;
 
-    console.log("called call number generator");
-
     return `${classificationCode}.${firstLetter}${numericCode} ${year}`;
 }

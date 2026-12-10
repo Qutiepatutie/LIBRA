@@ -78,10 +78,6 @@ export default function AddBook() {
     }, [bookData.isbn]);
 
     useEffect(() => {
-        console.log(bookData);
-    }, [bookData]);
-
-    useEffect(() => {
         return () => {
             if (coverPreview) {
                 URL.revokeObjectURL(coverPreview);
@@ -171,14 +167,11 @@ export default function AddBook() {
             return next;
         });
 
-        console.log(empty);
-
         if(Object.values(empty).some(Boolean)) {
             setToastMessage("Please fill in all required fields");
             notify();
             return;
         }
-        console.log("Book Added");
 
         if(!isThesis && !bookData.cover_url && !coverImage) {
             setToastMessage("Invalid Book");
@@ -239,12 +232,10 @@ export default function AddBook() {
             return;
         }
         autofill(isbn);
-        console.log(bookData);
         setAutofilled(true);
     }
 
     const handleCoverChange = (e) => {
-        console.log(e.target.files[0]);
         const file = e.target.files[0];
 
         if (!file) return;
@@ -272,7 +263,6 @@ export default function AddBook() {
         setCoverImage(file);
 
         const previewURL = URL.createObjectURL(file);
-        console.log(previewURL);
         setCoverPreview(previewURL);
 
         setBookData(prev => ({

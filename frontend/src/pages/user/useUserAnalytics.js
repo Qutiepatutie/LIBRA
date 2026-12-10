@@ -10,7 +10,6 @@ export function useUserAnalytics() {
             const resp = await getUserAnalytics();
             setAnalyticsData(resp);
             
-            console.log(resp);
         }
 
         getAnalytics();
