@@ -9,19 +9,20 @@ import side from "../../../assets/id/id_side.svg"
 import top from "../../../assets/id/id_top.svg"
 import olfu from "../../../assets/id/olfu_logo.svg"
 
-import { getStorage } from "../../../pages/auth/auth.util"
 import { logout } from "../../../pages/auth/auth.util"
 import QRCode from "react-qr-code"
 
+import { useUser } from "../../../contexts/useUsers"
+
 export default function UserMenu({ setShowUserMenu }) {
-
     const [flipped, setFlipped] = useState(false);
-
     const [loading, setLoading] = useState(false);
 
-    const fullName = `${getStorage().getItem("user_firstName")} ${getStorage().getItem("user_lastName")}`;
-    const idNumber = getStorage().getItem("id_number");
-    const program = getStorage().getItem("program");
+    const { user } = useUser();
+
+    const fullName = `${user.profile.first_name} ${user.profile.last_name}`;
+    const idNumber = user.profile.id_number;
+    const program = user.profile.program;
 
     const frontRef = useRef(null);
     const backRef = useRef(null);

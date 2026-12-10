@@ -49,34 +49,39 @@
             }
         }
 
-        & > tbody > tr > td {
-            text-align: center;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            text-wrap: nowrap;
 
-            &:first-child {
-                position: relative;
-                isolation: isolate;
-                color: white;
+        & > tbody > tr{ 
+            height: 2em;
+            
+            td {
+                text-align: center;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                text-wrap: nowrap;
+    
+                &:first-child {
+                    position: relative;
+                    isolation: isolate;
+                    color: white;
+                    
+                    &::after {
+                        position: absolute;
+                        content: "";
                 
-                &::after {
-                    position: absolute;
-                    content: "";
-            
-                    height: 100%;
-                    width: 100%;
-                    left: 0;
-                    top: 0;
-                    z-index: -1;
-            
-                    background-color: var(--primary-color);
+                        height: 100%;
+                        width: 100%;
+                        left: 0;
+                        top: 0;
+                        z-index: -1;
+                
+                        background-color: var(--primary-color);
+                    }
                 }
-            }
-            
-            &.title {
-                text-align: left;
-                padding-left: 0.5em;
+                
+                &.title {
+                    text-align: left;
+                    padding-left: 0.5em;
+                }
             }
         }
     }

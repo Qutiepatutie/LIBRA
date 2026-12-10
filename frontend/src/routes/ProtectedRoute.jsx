@@ -1,9 +1,10 @@
 import { Navigate, Outlet } from "react-router-dom" 
-import { getAccessToken } from "../pages/auth/auth.util";
+import { useUser } from "../contexts/useUsers";
 
-export default function ProtectedRoute({ children }) {
+export default function ProtectedRoute() {
+    const { user, loading } = useUser();
 
-    const isAuth = !!getAccessToken();
+    if (loading) return null;
 
-    return isAuth ? <Outlet /> : <Navigate to="/" replace />;
+    return user ? <Outlet /> : <Navigate to="/" replace />;
 }

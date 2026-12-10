@@ -8,7 +8,8 @@ from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 
 from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 
@@ -68,6 +69,17 @@ def login_user(request):
         return Response({"message":"Invalid Credentials"}, status=status.HTTP_401_UNAUTHORIZED)
 
     return Response(issue_tokens(user), status=status.HTTP_200_OK)
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def get_user(request):
+    user = request.user
+
+    serializer = UserLoginSerializer(user)
+
+    return Response({
+        "user": serializer.data
+    }, status=status.HTTP_200_OK)
 
 @api_view(["POST"])
 def google_login(request):

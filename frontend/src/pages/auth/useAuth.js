@@ -5,8 +5,9 @@ import { login as loginAPI, googleLogin as googleLoginAPI, changePass, register 
 import { routes } from "./auth.constants.js";
 import { requestGoogleCode } from "./auth.util.js";
 
-export function useAuth() {
+import { useUser } from "../../contexts/useUsers.jsx";
 
+export function useAuth() {
     const [isLoading, setIsLoading] = useState(false);
     const [toastMessage, setToastMessage] = useState("");
     const [showToast, setShowToast] = useState(false); 
@@ -14,6 +15,8 @@ export function useAuth() {
     const [errorMessage, setErrorMessage] = useState("");
     
     const navigate = useNavigate();
+
+    const { login: setUser } = useUser();
     
     function showToastFunc(message) {
         setToastMessage(message);
@@ -30,18 +33,15 @@ export function useAuth() {
     }
 
     function saveSession(resp, rememberMe) {
-        const { role, profile } = resp.user;
+        const { role } = resp.user;
         const { access, refresh } = resp;
 
         const storage = rememberMe ? localStorage : sessionStorage;
-
-        storage.setItem("user_firstName", profile?.first_name);
-        storage.setItem("user_lastName", profile?.last_name);
-        storage.setItem("id_number", profile?.id_number);
-        storage.setItem("program", profile?.program);
-        storage.setItem("role", role);
+        
         storage.setItem("access", access);
         storage.setItem("refresh", refresh);
+
+        setUser(resp.user);
 
         navigate(routes[role] || "/");
     }

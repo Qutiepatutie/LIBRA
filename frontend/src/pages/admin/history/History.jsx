@@ -163,10 +163,12 @@ export default function History() {
                 </div>
             </div>
             <div className={styles.buttonContainer}>
-                <CustomButton 
-                    onClick={handleExport}
-                    value="Export Data"
-                />
+                {page === "books" && (
+                    <CustomButton 
+                        onClick={handleExport}
+                        value="Export Data"
+                    />
+                )}
             </div>
         </div>
     )

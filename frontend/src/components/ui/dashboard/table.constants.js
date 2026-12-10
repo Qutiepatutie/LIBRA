@@ -1,21 +1,29 @@
-export const userDashboardTable = [
-    "Title",
-    "Date Borrowed",
-    "Due Date",
-    "Status",
-]
+export const tableHeaders = {
+    dashboard: [
+        "Title",
+        "Date Borrowed",
+        "Due Date",
+        "Status",
+    ],
+    history: [
+        "Title",
+        "Date Borrowed",
+        "Due Date",
+        "Date Returned",
+        "Fee Paid",
+    ],
+    inventory: [
+        "Borrower",
+        "Title",
+        "Due",
+        "Days Overdue"
+    ],
 
-export const historyTable = [
-    "Title",
-    "Date Borrowed",
-    "Due Date",
-    "Date Returned",
-    "Fee Paid",
-]
-
-export const inventoryTable = [
-    "Borrower",
-    "Title",
-    "Due",
-    "Days Overdue"
-]
+    "attendance-log": [
+        "ID Number",
+        "Name",
+        "Program",
+        "Date",
+        "Time",
+    ]
+}
