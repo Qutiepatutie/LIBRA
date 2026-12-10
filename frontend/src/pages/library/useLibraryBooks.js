@@ -38,9 +38,9 @@ export function useLibraryBooks() {
         fetchBooks();
     }, [fetchBooks]);
 
-    function updateBook(updatedBook, activeBook) {
+    const updateBook = useCallback((updatedBook, activeBook) => {
         setBooks(prev => updateBookUtil(prev, activeBook, updatedBook));
-    }
+    }, []);
 
     function searchBooks(query, filters) {
         query = query.toLowerCase().trim();

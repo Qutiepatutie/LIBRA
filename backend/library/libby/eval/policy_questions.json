@@ -1,0 +1,22 @@
+[
+  {"id": "P01", "question": "Can I bring my water bottle inside?", "lang": "en", "expected_sections": ["5.13.3.4–5.13.3.6"], "answerable": true},
+  {"id": "P02", "question": "How many fiction books can I borrow?", "lang": "en", "expected_sections": ["lending-policy", "5.13.4.1–5.13.4.3"], "answerable": true},
+  {"id": "P03", "question": "How much is the fine for a late reserve book?", "lang": "en", "expected_sections": ["overdue-fines", "5.13.4.4–5.13.4.6"], "answerable": true},
+  {"id": "P04", "question": "What happens if I lose a book?", "lang": "en", "expected_sections": ["5.13.3.8–5.13.3.9", "5.13.4.4–5.13.4.6"], "answerable": true},
+  {"id": "P05", "question": "Can I play games inside the LRC?", "lang": "en", "expected_sections": ["5.13.3.4–5.13.3.6"], "answerable": true},
+  {"id": "P06", "question": "Do I need my ID to enter?", "lang": "en", "expected_sections": ["5.13.3.1–5.13.3.3", "5.13.6.1–5.13.6.2"], "answerable": true},
+  {"id": "P07", "question": "pwede ba magdala ng tubig sa loob?", "lang": "taglish", "expected_sections": ["5.13.3.4–5.13.3.6"], "answerable": true},
+  {"id": "P08", "question": "Can I print my thesis in the library?", "lang": "en", "expected_sections": [], "answerable": false},
+  {"id": "P09", "question": "Is there a student parking area?", "lang": "en", "expected_sections": [], "answerable": false},
+  {"id": "P10", "question": "Do I have to keep quiet in the LRC?", "lang": "en", "expected_sections": ["5.13.3.7"], "answerable": true},
+  {"id": "P11", "question": "How do I get my LRC clearance?", "lang": "en", "expected_sections": ["5.13.5.6"], "answerable": true},
+  {"id": "P12", "question": "How do I get a referral letter to do research in another school?", "lang": "en", "expected_sections": ["5.13.5.5"], "answerable": true},
+  {"id": "P13", "question": "What is the OPAC and who can help me use it?", "lang": "en", "expected_sections": ["5.13.5.1–5.13.5.2"], "answerable": true},
+  {"id": "P14", "question": "Saan ko iiwan ang bag ko bago pumasok sa LRC?", "lang": "taglish", "expected_sections": ["5.13.3.1–5.13.3.3", "5.13.6.3–5.13.6.6"], "answerable": true},
+  {"id": "P15", "question": "What is a recall notice?", "lang": "en", "expected_sections": ["5.13.4.4–5.13.4.6"], "answerable": true},
+  {"id": "P16", "question": "Gaano katagal ko puwedeng hiramin ang circulation book?", "lang": "fil", "expected_sections": ["lending-policy", "5.13.4.1–5.13.4.3"], "answerable": true},
+  {"id": "P17", "question": "Pwede ba akong gumamit ng cellphone sa loob ng LRC?", "lang": "fil", "expected_sections": ["5.13.3.4–5.13.3.6"], "answerable": true},
+  {"id": "P18", "question": "magkano ang multa kapag late ang pagbabalik ng libro?", "lang": "taglish", "expected_sections": ["overdue-fines", "5.13.4.4–5.13.4.6"], "answerable": true},
+  {"id": "P19", "question": "Can I take journals and theses home?", "lang": "en", "expected_sections": ["5.13.4.1–5.13.4.3"], "answerable": true},
+  {"id": "P20", "question": "Is there free Wi-Fi in the LRC?", "lang": "en", "expected_sections": ["5.13.5.3–5.13.5.4"], "answerable": true}
+]

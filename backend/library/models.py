@@ -4,6 +4,10 @@ from django.core.validators import MinValueValidator
 from django.utils.html import MAX_URL_LENGTH
 from accounts.models import UserProfile, EducationLevel, year_level_validator
 from django.contrib.postgres.fields import ArrayField
+from pgvector.django import VectorField
+
+# Dimension of the Libby embedding vectors; must match LIBBY_EMBED_DIM and the vector(n) columns.
+EMBED_DIM = 1536
 
 class StatusChoices(models.TextChoices):
     ACTIVE = 'Active'
@@ -46,6 +50,8 @@ class Books(models.Model):
         blank=True,
     )
 
+    # title/author feed the generated books.search_tsv column (migration 0021_libby_search); changing their type
+    # needs that column dropped and re-added in the same migration.
     title = models.CharField(
         max_length=300
     )
@@ -87,6 +93,11 @@ class Books(models.Model):
         blank=True,
         null=True,
     )
+
+    # Libby embedding of title/author/tags/description; written only by the embed_books command.
+    embedding = VectorField(dimensions=EMBED_DIM, null=True, blank=True)
+    embedding_model = models.CharField(max_length=100, null=True, blank=True)
+    embedding_hash = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
         db_table = 'books'
@@ -474,3 +485,63 @@ class LoanFine(models.Model):
 
     def __str__(self):
         return f'Loan {self.loan_id}: PHP {self.amount_assessed} assessed, {self.amount_paid} paid'
+
+
+class PolicyChunk(models.Model):
+    """One section of the LRC policy document, embedded for Libby's policy search."""
+    source_doc = models.CharField(max_length=100)
+    section = models.CharField(max_length=100)
+    title = models.CharField(max_length=255)
+    text = models.TextField()
+    text_hash = models.CharField(max_length=64)
+    embedding = VectorField(dimensions=EMBED_DIM, null=True, blank=True)
+    embedding_model = models.CharField(max_length=100, null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'policy_chunks'
+        constraints = [
+            models.UniqueConstraint(fields=['source_doc', 'section'], name='policy_chunk_doc_section_unique'),
+        ]
+
+
+class LibbyStatus(models.TextChoices):
+    OK = 'ok'
+    FALLBACK = 'fallback'
+    REFUSED = 'refused'
+    ERROR = 'error'
+    RATE_LIMITED = 'rate_limited'
+
+
+class LibbyMessageLog(models.Model):
+    """One row per chat message; holds the question and answer text for the retention period."""
+    user = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    question = models.TextField()
+    answer = models.TextField(blank=True)
+    tools = models.JSONField(default=list)
+    input_tokens = models.PositiveIntegerField(default=0)
+    cached_tokens = models.PositiveIntegerField(default=0)
+    output_tokens = models.PositiveIntegerField(default=0)
+    reasoning_tokens = models.PositiveIntegerField(default=0)
+    embed_tokens = models.PositiveIntegerField(default=0)
+    latency_ms = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=20, choices=LibbyStatus.choices)
+    model = models.CharField(max_length=100, blank=True)
+    reasoning_effort = models.CharField(max_length=20, blank=True)
+
+    class Meta:
+        db_table = 'libby_message_log'
+
+
+class LibbyDailyUsage(models.Model):
+    """Messages a user has sent on one Manila day; the daily cap counter."""
+    user = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name='+')
+    day = models.DateField()
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'libby_daily_usage'
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'day'], name='libby_usage_user_day_unique'),
+        ]

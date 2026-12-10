@@ -27,6 +27,17 @@ def min_score(item_type):
     return value
 
 
+def neighbours_for(book, limit=12):
+    """Ids of a title's saved neighbours above the serving threshold, in rank order; archived titles skipped."""
+    rows = (
+        BookRecommendation.objects
+        .filter(book=book, score__gte=min_score(book.item_type), recommended__is_archived=False)
+        .order_by("rank")
+        .values_list("recommended_id", flat=True)[:limit]
+    )
+    return list(rows)
+
+
 def recommendations_for(book, include_score):
     """Up to MAX_CARDS saved recommendations for a title, in rank order, with availability and reasons."""
     rows = list(
