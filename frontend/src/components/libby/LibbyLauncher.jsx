@@ -1,7 +1,8 @@
 import { useState } from "react"
 
 import styles from "../../styles/components/libby.module.css"
-import owl from "../../assets/pages/library/libby.svg"
+import libbyClosed from "../../assets/libby/libby_eyes_closed.svg"
+import libbyOpen from "../../assets/libby/libby_eyes_open.svg"
 import { libbyEnabled } from "../../api/libby.js"
 import { useUser } from "../../contexts/useUsers.jsx"
 import LibbyPanel from "./LibbyPanel.jsx"
@@ -44,7 +45,7 @@ function LibbyDock({ owner }) {
                 aria-expanded={open}
                 onClick={() => setOpen(o => !o)}
             >
-                <img src={owl} alt="" />
+                <img src={open ? libbyOpen : libbyClosed} alt="" />
             </button>
         </>
     )
