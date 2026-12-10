@@ -44,8 +44,9 @@ export default function Attendance() {
                 const resp = await recordAttendance(data);
                 
                 setStatus(resp.status);
+                console.log(resp);
                 setDisplayedID(
-                    data?.user?.id_number || data?.guest_id || ""
+                    resp.data?.user?.id_number || resp.data?.guest_id || ""
                 );
                 
                 setShowPopUp(true);
