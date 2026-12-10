@@ -10,8 +10,10 @@ vi.mock("../../components/layout/BottomNav.jsx", () => ({ default: () => <nav>bo
 vi.mock("../../components/library/showbook/ShowBook.jsx", () => ({ default: () => null }));
 vi.mock("../../api/books.js", () => ({ getBooks: vi.fn(), getAllBorrowers: vi.fn() }));
 vi.mock("../../api/libby.js", () => ({ libbyEnabled: vi.fn(), streamLibbyChat: vi.fn() }));
+vi.mock("../../contexts/useUsers.jsx", () => ({ useUser: vi.fn() }));
 
 import { libbyEnabled, streamLibbyChat } from "../../api/libby.js";
+import { useUser } from "../../contexts/useUsers.jsx";
 import MainLayout from "../MainLayout.jsx";
 import { readFileSync } from "node:fs";
 
@@ -37,43 +39,76 @@ function renderLayout() {
 
 const launcher = () => screen.queryByRole("button", { name: "Open Libby" });
 
+// The launcher reads the role from the auth context, not storage.
+function setUser(user, loading = false) {
+  useUser.mockReturnValue({ user, loading, login: vi.fn(), logout: vi.fn() });
+}
+const setRole = (role) => setUser({ role, profile: { id_number: "A" } });
+
 beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   sessionStorage.setItem("id_number", "A");
   libbyEnabled.mockReset().mockReturnValue(true);
   streamLibbyChat.mockReset();
+  useUser.mockReset();
+  setUser(null);
 });
 
 describe("MainLayout Libby launcher", () => {
   it.each(["admin", "attendance", "", "somethingelse"])("role %j sees no launcher", (role) => {
-    if (role) sessionStorage.setItem("role", role);
+    setRole(role);
     renderLayout();
     expect(launcher()).toBeNull();
   });
 
   it.each(["student", "faculty"])("%s sees it with the flag on", (role) => {
-    sessionStorage.setItem("role", role);
+    setRole(role);
     renderLayout();
     expect(launcher()).toBeInTheDocument();
   });
 
-  it("missing role key sees no launcher", () => {
-    sessionStorage.removeItem("role");
-    localStorage.removeItem("role");
+  it("user without a role sees no launcher", () => {
+    setUser({ profile: { id_number: "A" } });
+    renderLayout();
+    expect(launcher()).toBeNull();
+  });
+
+  it("logged out (no user) sees no launcher", () => {
+    setUser(null, false);
+    renderLayout();
+    expect(launcher()).toBeNull();
+  });
+
+  it("user still loading sees no launcher", () => {
+    setUser(null, true);
+    renderLayout();
+    expect(launcher()).toBeNull();
+  });
+
+  it("outside AuthProvider (context is null) sees no launcher", () => {
+    useUser.mockReturnValue(null);
+    renderLayout();
+    expect(launcher()).toBeNull();
+  });
+
+  it("a stale role key in storage does not open the gate", () => {
+    sessionStorage.setItem("role", "student");
+    localStorage.setItem("role", "student");
+    setUser(null, true);
     renderLayout();
     expect(launcher()).toBeNull();
   });
 
   it("flag off hides the launcher", () => {
     libbyEnabled.mockReturnValue(false);
-    sessionStorage.setItem("role", "student");
+    setRole("student");
     renderLayout();
     expect(launcher()).toBeNull();
   });
 
   it("clicking toggles the panel", async () => {
-    sessionStorage.setItem("role", "student");
+    setRole("student");
     renderLayout();
     expect(screen.queryByRole("region", { name: "Libby" })).toBeNull();
     await userEvent.click(launcher());
@@ -83,7 +118,7 @@ describe("MainLayout Libby launcher", () => {
   });
 
   it("conversation survives navigation", async () => {
-    sessionStorage.setItem("role", "student");
+    setRole("student");
     streamLibbyChat.mockImplementationOnce(async ({ onEvent }) => {
       onEvent("delta", { text: "Hello there" });
       onEvent("done", {});
@@ -104,7 +139,7 @@ describe("MainLayout Libby launcher", () => {
   });
 
   it("503 hides the launcher", async () => {
-    sessionStorage.setItem("role", "student");
+    setRole("student");
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 503, code: "disabled" });
     renderLayout();
     await userEvent.click(launcher());
@@ -117,7 +152,7 @@ describe("MainLayout Libby launcher", () => {
   });
 
   it("403 hides the launcher", async () => {
-    sessionStorage.setItem("role", "faculty");
+    setRole("faculty");
     streamLibbyChat.mockResolvedValueOnce({ ok: false, status: 403, code: "forbidden" });
     renderLayout();
     await userEvent.click(launcher());
@@ -129,7 +164,7 @@ describe("MainLayout Libby launcher", () => {
   });
 
   it("open panel sits in a dock with a bounded height", async () => {
-    sessionStorage.setItem("role", "student");
+    setRole("student");
     renderLayout();
     await userEvent.click(launcher());
     const panel = screen.getByRole("region", { name: "Libby" });

@@ -50,7 +50,7 @@ class Books(models.Model):
         blank=True,
     )
 
-    # title/author feed the generated books.search_tsv column (migration 0019); changing their type
+    # title/author feed the generated books.search_tsv column (migration 0021_libby_search); changing their type
     # needs that column dropped and re-added in the same migration.
     title = models.CharField(
         max_length=300

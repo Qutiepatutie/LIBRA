@@ -3,7 +3,7 @@ import { useState } from "react"
 import styles from "../../styles/components/libby.module.css"
 import owl from "../../assets/pages/library/libby.svg"
 import { libbyEnabled } from "../../api/libby.js"
-import { getStorage } from "../../pages/auth/auth.util.js"
+import { useUser } from "../../contexts/useUsers.jsx"
 import LibbyPanel from "./LibbyPanel.jsx"
 import { useLibbyChat } from "./useLibbyChat.js"
 
@@ -11,8 +11,11 @@ const ALLOWED_ROLES = ["student", "faculty"];
 
 // Gate first so a disabled / wrong-role user never mounts the chat hook (SEC-35).
 export default function LibbyLauncher() {
+    // Role comes from the auth context; null while loading, logged out, or outside AuthProvider.
+    const role = useUser()?.user?.role;
+
     if (!libbyEnabled()) return null;
-    if (!ALLOWED_ROLES.includes(getStorage().getItem("role"))) return null;
+    if (!ALLOWED_ROLES.includes(role)) return null;
 
     return <LibbyDock />;
 }
