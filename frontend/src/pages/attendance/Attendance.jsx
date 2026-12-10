@@ -14,11 +14,13 @@ import { recordAttendance } from "../../api/attendance.js";
 export default function Attendance() {
 
     const [id, setId] = useState("");
+    const [isQR, setIsQR] = useState(false);
     const [idInput, setIdInput] = useState("");
     const [invalidId, setInvalidId] = useState(false);
 
     const [loading, setLoading] = useState(false);
     const [status, setStatus] = useState(0);
+    const [displayedID, setDisplayedID] = useState("");
     const [showPopUp, setShowPopUp] = useState(false);
 
     useEffect(() => {
@@ -32,26 +34,43 @@ export default function Attendance() {
         let timer;
 
         async function newAttendance() {
-            setLoading(true);
-            const resp = await recordAttendance(id);
-            setLoading(false);
-            
-            setStatus(resp.status);
-            setShowPopUp(true);
-
-            timer = setTimeout(() => {
-                setId("");
-                setStatus(0);
-                setShowPopUp(false);
-            }, 3000);
-            
-            console.log(resp);
+            try {
+                setLoading(true);
+    
+                const data = isQR
+                    ? { qr_token: id }
+                    : { id_number: id }
+    
+                const resp = await recordAttendance(data);
+                
+                setStatus(resp.status);
+                setDisplayedID(
+                    data?.user?.id_number || data?.guest_id || ""
+                );
+                
+                setShowPopUp(true);
+    
+                timer = setTimeout(() => {
+                    setId("");
+                    setDisplayedID("");
+                    setIsQR(false);
+                    setStatus(0);
+                    setShowPopUp(false);
+                }, 3000);
+                
+                console.log(resp);
+                
+            } catch (err) {
+                console.error("Attendance recording failed: ", err);
+            } finally {
+                setLoading(false);
+            }
         }
         
         newAttendance();
         
         return () => clearTimeout(timer);
-    }, [id]);
+    }, [id, isQR]);
 
     function onSubmit(e) {
         e.preventDefault();
@@ -64,7 +83,7 @@ export default function Attendance() {
             setInvalidId(true);
             return;
         }
-
+        setIsQR(false);
         setId(value);
         setIdInput("");
     }
@@ -73,7 +92,7 @@ export default function Attendance() {
         <>
             {(showPopUp && !loading && id !== "logout") && (
                 <MessagePopUp
-                    id={id}
+                    id={displayedID}
                     status={status}
                 />
             )}
@@ -91,7 +110,10 @@ export default function Attendance() {
                             `}
                         >
                             <QRScanner
-                                setData={setId}
+                                setData={(value) => {
+                                    setIsQR(true);
+                                    setId(value);
+                                }}
                             />
                         </div>
                         <div className={styles.inputContainer}>

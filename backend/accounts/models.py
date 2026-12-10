@@ -1,7 +1,8 @@
 from django.db import models
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
-from django.core.validators import RegexValidator
+from django.core.validators import MAX_URL_LENGTH, RegexValidator
+import secrets
 
 
 class EducationLevel(models.TextChoices):
@@ -125,6 +126,13 @@ class UserProfile(models.Model):
     id_number = models.CharField(
         max_length=13,
         unique=True
+    )
+
+    qr_token = models.CharField(
+        max_length=64,
+        unique=True,
+        default=secrets.token_urlsafe(32),
+        editable=False
     )
 
     program = models.CharField(

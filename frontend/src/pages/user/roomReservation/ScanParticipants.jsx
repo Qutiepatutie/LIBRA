@@ -7,7 +7,9 @@ import CustomButton from "../../../components/ui/CustomButton.jsx"
 
 import { reserveRoom } from "../../../api/rooms.js";
 
-export default function ScanParticipants({ user, form, setForm, setConfirmReservation, setReserved }) {
+import { getUserByQR } from "../../../api/users.js";
+
+export default function ScanParticipants({ user, form, setForm, setConfirmReservation, setReserved, showToastFunc }) {
     
     const [data, setData] = useState("");
     const [loading, setLoading] = useState(false);
@@ -18,27 +20,44 @@ export default function ScanParticipants({ user, form, setForm, setConfirmReserv
     useEffect(() => {
         if (!data) return;
         
-        setForm(prev => {
-            const participants = prev.participants;
+        async function addParticipant() {
+            setLoading(true);
+            try {
+                const resp = await getUserByQR(data);
 
-            if (data === user
-                || participants.includes(data) 
-                || participants.length === (max-1)
-            ) {
-                return prev;
+                if (resp.status !== 200) {
+                    showToastFunc(resp.message);
+                    return;
+                }
+
+                const participant = resp.id_number
+                
+                setForm(prev => {
+                    const participants = prev.participants;
+        
+                    if (participant === user
+                        || participants.includes(participant)
+                        || participants.length === (max - 1)
+                    ) {
+                        return prev;
+                    }
+        
+                    return {
+                        ...prev,
+                        participants: [
+                            ...prev["participants"],
+                            participant,
+                        ]
+                    };
+                });
+            } finally {
+                setLoading(false);
+                setData("");
             }
-
-            return {
-                ...prev,
-                participants: [
-                    ...prev["participants"],
-                    data
-                ]
-            };
-        });
-
-        setData("");
-    }, [data, user, setForm]);
+        }
+        
+        addParticipant();
+    }, [data, user, max, setForm]);
 
     const handleRemove = (participant) => {
         setForm(prev => ({
@@ -61,12 +80,10 @@ export default function ScanParticipants({ user, form, setForm, setConfirmReserv
             const resp = await reserveRoom(form);
     
             if (resp.status !== 201) {
-                console.log(resp.errors);
-                console.log(resp);
+                showToastFunc(resp.message);
                 return;
             }
-            console.log("Success");
-            console.log(resp.data);
+            showToastFunc(resp.message);
             
             setReserved(true);
             handleBack();
@@ -74,7 +91,6 @@ export default function ScanParticipants({ user, form, setForm, setConfirmReserv
             setLoading(false);
         }
     }
-
     
     return (
         <div
@@ -92,7 +108,14 @@ export default function ScanParticipants({ user, form, setForm, setConfirmReserv
                     <div className={styles.scanner}>
                         <QRScanner
                             setData={setData}
+                            disabled={loading}
                         /> 
+                        
+                        {loading && (
+                            <div className={styles.wait}>
+                                <p>Please wait...</p>
+                            </div>
+                        )}
                     </div>
                 </div>
                 <div className={styles.listContainer}>

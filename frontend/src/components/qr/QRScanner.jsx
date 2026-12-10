@@ -1,8 +1,7 @@
 import WebcamCapture from "./WebcamCapture.jsx"
 import jsQR from "jsqr"
-import { useEffect } from "react";
 
-export default function QRScanner({ setData }) {
+export default function QRScanner({ setData, disabled=false }) {
 
      const handleScan = (imageSrc) => {
           if (imageSrc) {
@@ -26,6 +25,6 @@ export default function QRScanner({ setData }) {
           }
      }
     return (
-        <WebcamCapture onScan={handleScan} />
+        <WebcamCapture onScan={handleScan} disabled={disabled} />
      )
 }

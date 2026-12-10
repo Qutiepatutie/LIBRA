@@ -62,18 +62,23 @@ export function useBorrowers() {
         });
     }
 
-    async function returnBook(loanId) {
+    async function returnBook(loanId, qrToken) {
         setLoading(true);
-        const resp = await returnBookUtil(loanId);
+        const resp = await returnBookUtil(loanId, qrToken);
         setLoading(false);
             
+
+        if (resp.status !== 200) {
+            showToastFunc(resp.message)
+            return false;
+        }
+
         showToastFunc(resp.message);
-
-        if(resp.status !== 200) { return; }
-
         setAllBorrowers(borrowers => 
             borrowers.filter(b => b.id !== loanId)
         );
+
+        return true;
     }
     
     async function cancelBook(loanId) {
@@ -90,17 +95,20 @@ export function useBorrowers() {
         );
     }
 
-    async function acceptBook(loanId) {
+    async function acceptBook(loanId, qrToken) {
         setLoading(true);
-        const resp = await acceptBorrowedBook(loanId);
+        const resp = await acceptBorrowedBook(loanId, qrToken);
+        
         setLoading(false);
         console.log(resp);
 
+        if (resp.status !== 200) {
+            showToastFunc(resp.message);
+            return false;
+        }
+
         showToastFunc(resp.message);
-
-        if (resp.status !== 200)
-            return;
-
+        
         setAllBorrowers(borrowers => 
             borrowers.map(b => 
                 b.id === loanId
@@ -113,6 +121,8 @@ export function useBorrowers() {
                 : b
             )
         );
+
+        return true;
     }
 
     async function acceptRoomReservation(data) {

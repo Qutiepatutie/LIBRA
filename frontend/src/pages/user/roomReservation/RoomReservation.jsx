@@ -24,6 +24,9 @@ export default function RoomReservation() {
     const [confirmReservation, setConfirmReservation] = useState(false);
     const [reserved, setReserved] = useState(false);
 
+    const [toastMessage, setToastMessage] = useState("");
+    const [showToast, setShowToast] = useState(false);
+
     const { allReservations } = useBorrowers();
 
     const { user } = useUser();
@@ -31,6 +34,20 @@ export default function RoomReservation() {
     function formatTime(hour) {
         hour = String(hour);
         return `${hour.padStart(2, "0")}:00:00`;
+    }
+    
+    function showToastFunc(message) {
+        setToastMessage(message);
+        
+        // Show toast for 3 seconds
+        setShowToast(() => {
+            const timer = setTimeout(() => {
+                setShowToast(false);
+                setToastMessage("");
+            }, 3000); // 3 seconds
+    
+            return () => clearTimeout(timer);
+        });
     }
     
     const handleChange = (field, value) => {
@@ -119,19 +136,19 @@ export default function RoomReservation() {
         const { room, lrc, start_time, end_time } = form;
 
         if (!lrc) {
-            console.log("please choose an lrc");
+            showToastFunc("Please choose an lrc")
             return;
         }
         if (!room) {
-            console.log("please choose a room");
+            showToastFunc("Please choose a room");
             return;
         }
         if (!start_time) {
-            console.log("please choose a starting time");
+            showToastFunc("Please choose a starting time");
             return;
         }
         if (!end_time) {
-            console.log("please choose an ending time");
+            showToastFunc("Please choose an ending time");
             return;
         }
 
@@ -189,6 +206,8 @@ export default function RoomReservation() {
     
     return (
         <div className={styles.roomReservation}>
+            <Toast message={toastMessage} show={showToast} />
+            
             {confirmReservation &&
                 <ScanParticipants
                     user={form.id_number}
@@ -196,6 +215,7 @@ export default function RoomReservation() {
                     setForm={setForm}
                     setConfirmReservation={setConfirmReservation}
                     setReserved={setReserved}
+                    showToastFunc={showToastFunc}
                 />
             }
             <div className={styles.container}>

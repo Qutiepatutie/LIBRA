@@ -12,6 +12,7 @@ export default function ConfirmAdmission({ loading, setConfirm, handleBorrower }
         if (!id) return;
         
         handleBorrower(id);
+        setId("");
     }, [id])
     
     return (
@@ -24,7 +25,8 @@ export default function ConfirmAdmission({ loading, setConfirm, handleBorrower }
                 <div className={styles.scannerContainer}>
                     <div className={styles.scanner}>
                         <QRScanner
-                           setData={setId} 
+                            setData={setId}
+                            disabled={loading}
                         />
                         {loading && (
                             <div className={styles.wait}>

@@ -81,6 +81,31 @@ def get_user(request):
         "user": serializer.data
     }, status=status.HTTP_200_OK)
 
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def get_user_by_qr(request):
+    qr_token = request.data.get("qr_token")
+
+    if not qr_token:
+        return Response({
+            "message": "QR code is required"
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    user = UserProfile.objects.filter(
+        qr_token=qr_token
+    ).first()
+
+    if not user:
+        return Response({
+            "message": "Invalid QR code or user may not be registered"
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    return Response({
+        "id_number": user.id_number
+    }, status=status.HTTP_200_OK)
+                
+
 @api_view(["POST"])
 def google_login(request):
     code = request.data.get("code")

@@ -511,10 +511,26 @@ def accept_borrowed_book(request):
     if loan_id is None:
         return _missing_loan_id()
 
+    qr_token = request.data.get("qr_token")
+
+    if not qr_token:
+        return Response({
+            "message": "QR code is required"
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
     # Only a pending request can be accepted; cancelled ones also have no return date.
-    book_record = BorrowRecords.objects.filter(pk=loan_id, status=StatusChoices.PENDING).first()
+    book_record = BorrowRecords.objects.filter(
+        pk=loan_id, status=StatusChoices.PENDING
+    ).first()
+    
     if not book_record:
         return Response({"message":"Book not found"}, status=status.HTTP_404_NOT_FOUND)
+
+
+    if qr_token != book_record.user.qr_token:
+        return Response({
+            "message":"QR code doesn't match borrower"
+        }, status=status.HTTP_400_BAD_REQUEST)
 
     book_record.borrow_date = timezone.now()
     book_record.due_date = user_analytics.library_today(book_record.borrow_date) + timezone.timedelta(days=7)
@@ -528,7 +544,7 @@ def accept_borrowed_book(request):
                 "status": book_record.status,
                 "due_date":book_record.due_date.isoformat(),
             }
-        }, status=status.HTTP_200_OK);
+        }, status=status.HTTP_200_OK)
 
 @api_view(["PUT"])
 @permission_classes([IsAuthenticated, IsAdminRole])
@@ -536,6 +552,13 @@ def return_book(request):
     loan_id = _requested_loan_id(request)
     if loan_id is None:
         return _missing_loan_id()
+
+    qr_token = request.data.get("qr_token")
+
+    if not qr_token:
+        return Response({
+            "message": "QR code is required"
+        }, status=status.HTTP_400_BAD_REQUEST)
 
     book = BorrowRecords.objects.filter(
         pk=loan_id,
@@ -545,6 +568,11 @@ def return_book(request):
 
     if not book:
         return Response({"message": "No active book found"}, status=status.HTTP_404_NOT_FOUND)
+        
+    if qr_token != book.user.qr_token:
+        return Response({
+            "message":"QR code doesn't match borrower"
+        }, status=status.HTTP_400_BAD_REQUEST)
 
     book.status = StatusChoices.RETURNED
 
@@ -702,19 +730,30 @@ def get_all_reserved_rooms(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def record_attendance(request):
-    id_number = request.data.get("id_number");
+    id_number = request.data.get("id_number")
+    qr_token = request.data.get("qr_token")
 
-    if not id_number:
-        return Response({
-            "message": "ID Number is required"
-        }, status=status.HTTP_400_BAD_REQUEST)
+    if qr_token:
+        user = UserProfile.objects.filter(qr_token=qr_token).first()
 
-    user = UserProfile.objects.filter(id_number=id_number).first()
-
-    if user:
+        if not user:
+            return Response({
+                "message": "Invalid QR Code"
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
         attendance = AttendanceRecords.objects.create(user=user)
+
+    elif id_number:
+        user = UserProfile.objects.filter(id_number=id_number).first()
+        
+        if user:
+            attendance = AttendanceRecords.objects.create(user=user)
+        else:
+            attendance = AttendanceRecords.objects.create(guest_id=id_number)
     else:
-        attendance = AttendanceRecords.objects.create(guest_id=id_number)
+        return Response({
+            "message": "ID Number or QR Code is required"
+        }, status=status.HTTP_400_BAD_REQUEST)
 
     serializer = AttendanceSerializer(attendance)
 

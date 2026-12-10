@@ -93,6 +93,22 @@ export async function getUser() {
     }
 }
 
+export async function getUserByQR(qr_token) {
+    try {
+        const resp = await authFetch(`${API_URL}/getUserByQR/`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ qr_token })
+        });
+
+        return await returnData(resp);
+    } catch {
+        return ({"status": 500, "message":"Connection to Server Failed"});
+    }
+}
+
 export async function googleLogin(code) {
     try {
         const response = await fetch(`${API_URL}/google/`, {

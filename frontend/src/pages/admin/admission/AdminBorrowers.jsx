@@ -29,7 +29,6 @@ export default function AdminBorrowers() {
         searchBorrowers,
         toastMessage,
         showToast,
-        showToastFunc,
     } = useBorrowers();
     
     const params = {
@@ -49,22 +48,18 @@ export default function AdminBorrowers() {
         ? searchBorrowers(param.data, query)
         : param.data;
 
-    function handleBorrower(idNum) {
-        if (!idNum) return;
+    async function handleBorrower(qrToken) {
+        if (!qrToken) return;
 
-        if (borrower.user.id_number !== idNum) {
-            showToastFunc("ID doesn't match");
-            return;
-        }
-
+        let success = true;
+        
         if (borrower.status === "Pending") {
-            acceptBook(borrower.id);
-            
+            success = await acceptBook(borrower.id, qrToken);
         } else {
-            returnBook(borrower.id);
+            success = await returnBook(borrower.id, qrToken);
         }
 
-        setConfirm(false);
+        setConfirm(!success);
     }
     
     return (

@@ -10,6 +10,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "last_name",
             "program",
             "id_number",
+            "qr_token",
         ]
 
 

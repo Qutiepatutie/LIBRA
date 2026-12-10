@@ -1,14 +1,14 @@
 import { authFetch, returnData } from "./users";
 const API_URL = import.meta.env.VITE_API_URL;
 
-export async function recordAttendance(id_number) {
+export async function recordAttendance(data) {
     try {
         const resp = await authFetch(`${API_URL}/recordAttendance/`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ id_number })
+            body: JSON.stringify(data)
         });
     
         return await returnData(resp)

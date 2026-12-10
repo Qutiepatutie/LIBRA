@@ -139,14 +139,17 @@ export async function exportBorrowedBooksCSV() {
     }
 }
 
-export async function acceptBorrowedBook(loan_id) {
+export async function acceptBorrowedBook(loan_id, qrToken) {
     try {
         const resp = await authFetch(`${API_URL}/acceptBorrowedBook/`, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ loan_id })
+            body: JSON.stringify({
+                loan_id: loan_id,
+                qr_token: qrToken,
+            })
         });
     
         return await returnData(resp)
@@ -155,14 +158,17 @@ export async function acceptBorrowedBook(loan_id) {
     }
 }
 
-export async function returnBook(loan_id) {
+export async function returnBook(loan_id, qrToken) {
     try {
         const resp = await authFetch(`${API_URL}/returnBook/` , {
           method: 'PUT',
           headers: {
             'Content-Type':'application/json',
           },
-          body: JSON.stringify({ loan_id })
+            body: JSON.stringify({
+                loan_id: loan_id,
+                qr_token: qrToken,
+            })
         });
 
         return await returnData(resp);

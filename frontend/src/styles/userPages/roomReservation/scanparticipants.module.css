@@ -1,4 +1,4 @@
-    .backdrop {
+.backdrop {
     position: fixed;
     inset: 0;
     width: 100dvw;
@@ -13,9 +13,6 @@
 }
 
 .scanParticipants {
-    /*height: clamp(350px, 50vh, 70vh);
-    width: clamp(300px, 35vw, 50vw);*/
-
     width: min(90vw, 800px);
     max-height: 90dvh;
 
@@ -58,6 +55,10 @@
         
         /*border: 2px solid black;*/
 
+        &.loading {
+            opacity: 50%;
+        }
+
         & > .scanner {
             position: relative;
             height: 90%;
@@ -99,6 +100,25 @@
                 aspect-ratio: 1;
                 object-fit: cover;
                 border-radius: 10px;
+            }
+            
+            & > .wait {
+                position: absolute;
+                height: 90%;
+                aspect-ratio: 1;
+
+                display: flex;
+                align-items: center;
+                justify-content: center;
+
+                border-radius: 10px;
+                background-color: rgba(93, 109, 79, 0.5);
+
+                & > p {
+                    font-size: 1.5em;
+                    font-weight: 600;
+                    color: #A3AD91;
+                }
             }
         }
     }

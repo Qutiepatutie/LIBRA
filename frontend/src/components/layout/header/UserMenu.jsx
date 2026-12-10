@@ -23,6 +23,7 @@ export default function UserMenu({ setShowUserMenu }) {
     const fullName = `${user.profile.first_name} ${user.profile.last_name}`;
     const idNumber = user.profile.id_number;
     const program = user.profile.program;
+    const qr = user.profile.qr_token;
 
     const frontRef = useRef(null);
     const backRef = useRef(null);
@@ -155,7 +156,7 @@ export default function UserMenu({ setShowUserMenu }) {
                                         <div className={styles.qr}>
                                             <QRCode
                                                 size={256}
-                                                value={idNumber}
+                                                value={qr}
                                                 style={{height: "100%", width: "100%"}}
                                             />
                                         </div>

@@ -1,8 +1,7 @@
-import { useCallback } from "react";
 import { useRef, useEffect } from "react";
 import Webcam from "react-webcam"
 
-export default function WebcamCapture({ onScan }) {
+export default function WebcamCapture({ onScan, disabled = false }) {
      const webcamRef = useRef(null);
 
      const capture = () => {
@@ -11,6 +10,8 @@ export default function WebcamCapture({ onScan }) {
      }
           
     useEffect(() => {
+        if (disabled) return;
+        
         const timer = setInterval(() => {
             capture();
         }, 150);
@@ -22,7 +23,7 @@ export default function WebcamCapture({ onScan }) {
             audio={false}
             ref={webcamRef}
             screenshotFormat="image/jpeg"
-            onClick={capture}
+             onClick={capture}
         />
      )
 }
