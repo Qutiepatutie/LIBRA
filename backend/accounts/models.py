@@ -131,7 +131,7 @@ class UserProfile(models.Model):
     qr_token = models.CharField(
         max_length=64,
         unique=True,
-        default=secrets.token_urlsafe(32),
+        default=secrets.token_urlsafe,
         editable=False
     )
 
